@@ -58,4 +58,12 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->role?->name === $role;
     }
 
+    /**
+     * De zakelijke klant waartoe deze gebruiker behoort.
+     */
+    public function customer(): BelongsTo
+    {
+        return $this->belongsTo(Customer::class);
+    }
+
 }
