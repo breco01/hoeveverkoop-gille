@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 
 /*
 |--------------------------------------------------------------------------
@@ -18,26 +20,39 @@ Route::inertia('/', 'welcome')->name('home');
 | Algemene routes voor aangemelde gebruikers
 |--------------------------------------------------------------------------
 |
-| Gebruikers moeten aangemeld zijn en hun e-mailadres
-| geverifieerd hebben.
+| Alle onderstaande routes vereisen authenticatie en
+| een geverifieerd e-mailadres.
 |
 */
 
 Route::middleware(['auth', 'verified'])->group(function () {
 
-    Route::inertia('/dashboard', 'dashboard')
+    /*
+    |--------------------------------------------------------------------------
+    | Centrale dashboardroutering
+    |--------------------------------------------------------------------------
+    |
+    | Stuurt gebruikers automatisch door naar het dashboard
+    | dat overeenkomt met hun toegewezen gebruikersrol.
+    |
+    */
+
+    Route::get('/dashboard', DashboardController::class)
         ->name('dashboard');
 
     /*
     |--------------------------------------------------------------------------
     | Klantenportaal
     |--------------------------------------------------------------------------
+    |
+    | Uitsluitend toegankelijk voor zakelijke klanten.
+    |
     */
 
     Route::middleware('role:customer')->group(function () {
 
         Route::get('/customer', function () {
-            return 'Klantenportaal';
+            return Inertia::render('customer/dashboard');
         })->name('customer.dashboard');
 
     });
@@ -48,13 +63,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
     |--------------------------------------------------------------------------
     |
     | Toegankelijk voor beheerders en systeembeheerders.
+    | Hier worden bestellingen, producten, klanten en
+    | leveringen beheerd.
     |
     */
 
     Route::middleware('role:admin,system_admin')->group(function () {
 
         Route::get('/admin', function () {
-            return 'Beheerdersportaal';
+            return Inertia::render('admin/dashboard');
         })->name('admin.dashboard');
 
     });
@@ -63,12 +80,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     |--------------------------------------------------------------------------
     | Chauffeursportaal
     |--------------------------------------------------------------------------
+    |
+    | Uitsluitend toegankelijk voor chauffeurs.
+    | Hier worden leverroutes, laadlijsten en
+    | leverstatussen geraadpleegd.
+    |
     */
 
     Route::middleware('role:driver')->group(function () {
 
         Route::get('/driver', function () {
-            return 'Chauffeursportaal';
+            return Inertia::render('driver/dashboard');
         })->name('driver.dashboard');
 
     });
@@ -77,12 +99,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
     |--------------------------------------------------------------------------
     | Systeembeheer
     |--------------------------------------------------------------------------
+    |
+    | Uitsluitend toegankelijk voor systeembeheerders.
+    | Hier worden gebruikers, rollen en technische
+    | platforminstellingen beheerd.
+    |
     */
 
     Route::middleware('role:system_admin')->group(function () {
 
         Route::get('/system', function () {
-            return 'Systeembeheer';
+            return Inertia::render('system/dashboard');
         })->name('system.dashboard');
 
     });
@@ -94,7 +121,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 | Gebruikersinstellingen
 |--------------------------------------------------------------------------
 |
-| Bestaande routes voor profiel, wachtwoord, beveiliging en 2FA.
+| Bestaande routes voor profiel, wachtwoord, beveiliging
+| en tweefactorauthenticatie.
 |
 */
 

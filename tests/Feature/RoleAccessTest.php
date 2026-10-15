@@ -7,6 +7,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
+use Inertia\Testing\AssertableInertia as Assert;
 
 class RoleAccessTest extends TestCase
 {
@@ -86,4 +87,53 @@ class RoleAccessTest extends TestCase
             $this->get($url)->assertForbidden();
         }
     }
+
+    public static function inertiaDashboardProvider(): array
+    {
+        return [
+            'customer dashboard' => [
+                'customer',
+                '/customer',
+                'customer/dashboard',
+            ],
+            'admin dashboard' => [
+                'admin',
+                '/admin',
+                'admin/dashboard',
+            ],
+            'driver dashboard' => [
+                'driver',
+                '/driver',
+                'driver/dashboard',
+            ],
+            'system dashboard' => [
+                'system_admin',
+                '/system',
+                'system/dashboard',
+            ],
+            'system admin accessing admin dashboard' => [
+                'system_admin',
+                '/admin',
+                'admin/dashboard',
+            ],
+        ];
+    }
+
+    #[DataProvider('inertiaDashboardProvider')]
+    public function test_portals_render_the_correct_inertia_component(
+        string $role,
+        string $url,
+        string $component
+    ): void {
+        $user = $this->createUserWithRole($role);
+
+        $this->actingAs($user)
+            ->get($url)
+            ->assertOk()
+            ->assertInertia(
+                fn(Assert $page) => $page
+                    ->component($component)
+            );
+    }
+
 }

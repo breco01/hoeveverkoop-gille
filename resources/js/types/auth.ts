@@ -12,6 +12,7 @@ export type User = {
 
 export type Auth = {
     user: User;
+    role: 'customer' | 'admin' | 'driver' | 'system_admin' | null;
 };
 
 export type TwoFactorSetupData = {
