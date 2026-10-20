@@ -1,5 +1,10 @@
 import { Link, usePage } from '@inertiajs/react';
-import { LayoutDashboard, Settings, Truck } from 'lucide-react';
+import {
+    LayoutDashboard,
+    Settings,
+    Truck,
+    Users,
+} from 'lucide-react';
 import AppLogo from '@/components/app-logo';
 import { NavMain } from '@/components/nav-main';
 import { NavUser } from '@/components/nav-user';
@@ -13,10 +18,16 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
-import type { NavItem, SharedData } from '@/types';
+import type { NavItem } from '@/types';
+
+type SidebarPageProps = {
+    auth: {
+        role: 'customer' | 'admin' | 'driver' | 'system_admin' | null;
+    };
+};
 
 export function AppSidebar() {
-    const { auth } = usePage<SharedData>().props;
+    const { auth } = usePage<SidebarPageProps>().props;
 
     const role = auth.role;
 
@@ -31,11 +42,18 @@ export function AppSidebar() {
     }
 
     if (role === 'admin' || role === 'system_admin') {
-        mainNavItems.push({
-            title: 'Beheerdersdashboard',
-            href: '/admin',
-            icon: LayoutDashboard,
-        });
+        mainNavItems.push(
+            {
+                title: 'Beheerdersdashboard',
+                href: '/admin',
+                icon: LayoutDashboard,
+            },
+            {
+                title: 'Klantenbeheer',
+                href: '/admin/customers',
+                icon: Users,
+            },
+        );
     }
 
     if (role === 'driver') {

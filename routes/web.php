@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
@@ -70,10 +71,53 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('role:admin,system_admin')->group(function () {
 
+        // Beheerdersdashboard
         Route::get('/admin', function () {
             return Inertia::render('admin/dashboard');
         })->name('admin.dashboard');
 
+        /*
+        |--------------------------------------------------------------------------
+        | Klantenbeheer
+        |--------------------------------------------------------------------------
+        |
+        | Zakelijke klanten raadplegen en registreren.
+        | Uitsluitend voor beheerders en systeembeheerders.
+        |
+        */
+
+
+        /*
+        |--------------------------------------------------------------------------
+        | Klantenbeheer
+        |--------------------------------------------------------------------------
+        |
+        | Zakelijke klanten raadplegen, registreren en bewerken.
+        | Uitsluitend voor beheerders en systeembeheerders.
+        |
+        */
+
+        // Klantenoverzicht
+        Route::get('/admin/customers', [CustomerController::class, 'index'])
+            ->name('admin.customers.index');
+
+        // Formulier voor nieuwe zakelijke klanten
+        Route::get('/admin/customers/create', [CustomerController::class, 'create'])
+            ->name('admin.customers.create');
+
+        // Nieuwe zakelijke klant opslaan
+        Route::post('/admin/customers', [CustomerController::class, 'store'])
+            ->name('admin.customers.store');
+
+        // Formulier voor bestaande zakelijke klanten
+        Route::get('/admin/customers/{customer}/edit', [CustomerController::class, 'edit'])
+            ->whereNumber('customer')
+            ->name('admin.customers.edit');
+
+        // Bestaande zakelijke klant bijwerken
+        Route::put('/admin/customers/{customer}', [CustomerController::class, 'update'])
+            ->whereNumber('customer')
+            ->name('admin.customers.update');
     });
 
     /*
