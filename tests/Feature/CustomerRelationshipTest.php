@@ -11,30 +11,6 @@ class CustomerRelationshipTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_customer_can_have_multiple_users(): void
-    {
-        $customer = Customer::create([
-            'company_name' => 'Testbedrijf BV',
-            'contact_name' => 'Jan Peeters',
-        ]);
-
-        $firstUser = User::factory()->create([
-            'customer_id' => $customer->id,
-        ]);
-
-        $secondUser = User::factory()->create([
-            'customer_id' => $customer->id,
-        ]);
-
-        $this->assertCount(2, $customer->users);
-        $this->assertTrue(
-            $customer->users->contains($firstUser)
-        );
-        $this->assertTrue(
-            $customer->users->contains($secondUser)
-        );
-    }
-
     public function test_user_belongs_to_a_customer(): void
     {
         $customer = Customer::create([

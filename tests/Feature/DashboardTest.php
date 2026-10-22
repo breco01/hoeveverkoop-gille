@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Role;
+use App\Models\Customer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -11,6 +12,19 @@ use Tests\TestCase;
 class DashboardTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function attachActiveCustomer(User $user): void
+    {
+        $customer = Customer::create([
+            'company_name' => 'Testbedrijf ' . $user->id,
+            'contact_name' => $user->name,
+            'email' => $user->email,
+            'is_active' => true,
+        ]);
+
+        $user->customer()->associate($customer);
+        $user->save();
+    }
 
     public function test_guests_are_redirected_to_the_login_page(): void
     {
@@ -45,6 +59,10 @@ class DashboardTest extends TestCase
         $user->role()->associate($role);
         $user->save();
 
+        if ($roleName === 'customer') {
+            $this->attachActiveCustomer($user);
+        }
+
         $this->actingAs($user)
             ->get(route('dashboard'))
             ->assertRedirect(route($expectedRoute));
@@ -72,6 +90,8 @@ class DashboardTest extends TestCase
 
         $user->role()->associate($role);
         $user->save();
+
+        $this->attachActiveCustomer($user);
 
         $this->actingAs($user)
             ->get(route('dashboard'))

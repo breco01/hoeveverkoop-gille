@@ -30,15 +30,24 @@ class ProfileController extends Controller
      */
     public function update(ProfileUpdateRequest $request): RedirectResponse
     {
-        $request->user()->fill($request->validated());
+        $user = $request->user();
 
-        if ($request->user()->isDirty('email')) {
-            $request->user()->email_verified_at = null;
+        if ($user->hasRole('customer')) {
+            abort(403, 'Je contactgegevens worden beheerd door Hoeveverkoop Gille.');
         }
 
-        $request->user()->save();
+        $user->fill($request->validated());
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated.')]);
+        if ($user->isDirty('email')) {
+            $user->email_verified_at = null;
+        }
+
+        $user->save();
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __('Profile updated.'),
+        ]);
 
         return to_route('profile.edit');
     }
@@ -49,6 +58,10 @@ class ProfileController extends Controller
     public function destroy(ProfileDeleteRequest $request): RedirectResponse
     {
         $user = $request->user();
+
+        if ($user->hasRole('customer')) {
+            abort(403, 'Je kunt je zakelijke gebruikersaccount niet zelf verwijderen.');
+        }
 
         Auth::logout();
 

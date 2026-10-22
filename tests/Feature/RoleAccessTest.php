@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Role;
 use App\Models\User;
+use App\Models\Customer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -26,6 +27,18 @@ class RoleAccessTest extends TestCase
 
         $user->role()->associate($role);
         $user->save();
+
+        if ($roleName === 'customer') {
+            $customer = Customer::create([
+                'company_name' => 'Testbedrijf ' . $user->id,
+                'contact_name' => $user->name,
+                'email' => $user->email,
+                'is_active' => true,
+            ]);
+
+            $user->customer()->associate($customer);
+            $user->save();
+        }
 
         return $user;
     }

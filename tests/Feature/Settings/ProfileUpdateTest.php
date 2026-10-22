@@ -96,4 +96,88 @@ class ProfileUpdateTest extends TestCase
 
         $this->assertNotNull($user->fresh());
     }
+
+    public function test_customer_cannot_update_own_profile_information(): void
+    {
+        $role = \App\Models\Role::firstOrCreate(
+            ['name' => 'customer'],
+            ['display_name' => 'Klant']
+        );
+
+        $customer = \App\Models\Customer::create([
+            'company_name' => 'Restaurant De Markt',
+            'contact_name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'is_active' => true,
+        ]);
+
+        $user = \App\Models\User::factory()->create([
+            'name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'role_id' => $role->id,
+            'customer_id' => $customer->id,
+        ]);
+
+        $this->actingAs($user)
+            ->patch(route('profile.update'), [
+                'name' => 'Pieter Janssens',
+                'email' => 'pieter@demarkt.be',
+            ])
+            ->assertForbidden();
+
+        // De gebruikersgegevens blijven ongewijzigd.
+        $user->refresh();
+
+        $this->assertSame('Jan Peeters', $user->name);
+        $this->assertSame('jan@demarkt.be', $user->email);
+
+        // Ook de bedrijfsgegevens blijven ongewijzigd.
+        $customer->refresh();
+
+        $this->assertSame('Jan Peeters', $customer->contact_name);
+        $this->assertSame('jan@demarkt.be', $customer->email);
+    }
+
+    public function test_customer_cannot_delete_own_account(): void
+    {
+        $role = \App\Models\Role::firstOrCreate(
+            ['name' => 'customer'],
+            ['display_name' => 'Klant']
+        );
+
+        $customer = \App\Models\Customer::create([
+            'company_name' => 'Restaurant De Markt',
+            'contact_name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'is_active' => true,
+        ]);
+
+        $user = \App\Models\User::factory()->create([
+            'name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'role_id' => $role->id,
+            'customer_id' => $customer->id,
+        ]);
+
+        $this->actingAs($user)
+            ->delete(route('profile.destroy'), [
+                'password' => 'password',
+            ])
+            ->assertForbidden();
+
+        // Het gebruikersaccount bestaat nog.
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'customer_id' => $customer->id,
+        ]);
+
+        // Ook de zakelijke klant bestaat nog.
+        $this->assertDatabaseHas('customers', [
+            'id' => $customer->id,
+            'is_active' => true,
+        ]);
+
+        // De gebruiker blijft ingelogd.
+        $this->assertAuthenticatedAs($user);
+    }
 }
