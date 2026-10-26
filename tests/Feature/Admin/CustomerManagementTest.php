@@ -1273,4 +1273,238 @@ class CustomerManagementTest extends TestCase
             1
         );
     }
+
+    public function test_changing_unactivated_customer_email_sends_new_invitation(): void
+    {
+        Notification::fake();
+
+        $admin = $this->createUserWithRole('admin');
+
+        // Geert maakt een nieuwe zakelijke klant aan.
+        $this->actingAs($admin)
+            ->post(route('admin.customers.store'), [
+                'company_name' => 'Restaurant De Markt',
+                'contact_name' => 'Jan Peeters',
+                'email' => 'jan@demarkt.be',
+                'billing_country' => 'BE',
+                'delivery_country' => 'BE',
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('admin.customers.index'));
+
+        $user = User::where('email', 'jan@demarkt.be')->firstOrFail();
+        $customer = $user->customer;
+
+        $this->assertNull($user->password_activated_at);
+
+        // Bewaar het oorspronkelijke uitnodigingstoken.
+        $originalInvitation = Notification::sent(
+            $user,
+            \App\Notifications\CustomerInvitation::class
+        );
+
+        $this->assertCount(1, $originalInvitation);
+
+        $originalUrl = $originalInvitation[0]->toMail($user)->actionUrl;
+        $originalToken = basename(parse_url($originalUrl, PHP_URL_PATH));
+
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Password::broker()
+                ->tokenExists($user, $originalToken)
+        );
+
+        // Geert corrigeert het e-mailadres.
+        $this->actingAs($admin)
+            ->put(route('admin.customers.update', $customer), [
+                'company_name' => 'Restaurant De Markt',
+                'contact_name' => 'Jan Peeters',
+                'email' => 'jan.peeters@demarkt.be',
+                'billing_country' => 'BE',
+                'delivery_country' => 'BE',
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('admin.customers.index'));
+
+        $user->refresh();
+        $customer->refresh();
+
+        // Het nieuwe e-mailadres is overal opgeslagen.
+        $this->assertSame('jan.peeters@demarkt.be', $user->email);
+        $this->assertSame('jan.peeters@demarkt.be', $customer->email);
+
+        // Het account is nog niet geactiveerd.
+        $this->assertNull($user->password_activated_at);
+        $this->assertFalse($user->hasVerifiedEmail());
+
+        // Controleer het oorspronkelijke token tegen het oude e-mailadres.
+        // Zo bewijzen we dat het token daadwerkelijk verwijderd is,
+        // en niet alleen ongeldig lijkt door de gewijzigde gebruikersmail.
+        $originalUser = clone $user;
+        $originalUser->email = 'jan@demarkt.be';
+
+        $this->assertFalse(
+            \Illuminate\Support\Facades\Password::broker()
+                ->tokenExists($originalUser, $originalToken)
+        );
+
+        // Er zijn precies twee uitnodigingen verstuurd:
+        // één bij de aanmaak en één na de e-mailwijziging.
+        $invitations = Notification::sent(
+            $user,
+            \App\Notifications\CustomerInvitation::class
+        );
+
+        $this->assertCount(2, $invitations);
+
+        // De tweede uitnodiging is gericht aan het nieuwe adres.
+        $newInvitation = $invitations[1];
+
+        // Controleer dat de uitnodiging naar het nieuwe e-mailadres gaat.
+        $this->assertSame(
+            'jan.peeters@demarkt.be',
+            $user->email
+        );
+
+        // Controleer dat de notificatie effectief aan deze gebruiker is verstuurd.
+        Notification::assertSentTo(
+            $user,
+            \App\Notifications\CustomerInvitation::class,
+            function ($notification, $channels, $notifiable) {
+                return $notifiable->email === 'jan.peeters@demarkt.be';
+            }
+        );
+
+        $newUrl = $newInvitation->toMail($user)->actionUrl;
+        $newToken = basename(parse_url($newUrl, PHP_URL_PATH));
+
+        // De nieuwe activatielink bevat een geldig token.
+        $this->assertTrue(
+            \Illuminate\Support\Facades\Password::broker()
+                ->tokenExists($user, $newToken)
+        );
+
+        // Er werd geen gewone verificatiemail verstuurd.
+        Notification::assertNotSentTo(
+            $user,
+            \Illuminate\Auth\Notifications\VerifyEmail::class
+        );
+    }
+
+    public function test_deactivated_customer_cannot_access_dashboard_after_password_activation(): void
+    {
+        Notification::fake();
+
+        $admin = $this->createUserWithRole('admin');
+
+        // Maak een nieuwe zakelijke klant aan.
+        $this->actingAs($admin)
+            ->post(route('admin.customers.store'), [
+                'company_name' => 'Restaurant De Markt',
+                'contact_name' => 'Jan Peeters',
+                'email' => 'jan@demarkt.be',
+                'billing_country' => 'BE',
+                'delivery_country' => 'BE',
+                'is_active' => true,
+            ])
+            ->assertRedirect(route('admin.customers.index'));
+
+        $user = User::where('email', 'jan@demarkt.be')->firstOrFail();
+        $customer = $user->customer;
+
+        // Bewaar het uitnodigingstoken.
+        $invitations = Notification::sent(
+            $user,
+            \App\Notifications\CustomerInvitation::class
+        );
+
+        $this->assertCount(1, $invitations);
+
+        $invitationUrl = $invitations[0]->toMail($user)->actionUrl;
+
+        $token = basename(
+            parse_url($invitationUrl, PHP_URL_PATH)
+        );
+
+        // Geert deactiveert de klant voordat het account geactiveerd is.
+        $customer->update([
+            'is_active' => false,
+        ]);
+
+        $this->assertFalse((bool) $customer->fresh()->is_active);
+
+        // Meld de beheerder af voordat de klant zijn wachtwoord instelt.
+        auth()->logout();
+
+        $this->assertGuest();
+
+        // De klant stelt zijn wachtwoord in via de uitnodigingslink.
+        $this->post(route('password.update'), [
+            'token' => $token,
+            'email' => 'jan@demarkt.be',
+            'password' => 'NieuwWachtwoord123!',
+            'password_confirmation' => 'NieuwWachtwoord123!',
+        ]);
+
+        // Controleer dat de klant niet kan inloggen.
+        $this->post(route('login.store'), [
+            'email' => 'jan@demarkt.be',
+            'password' => 'NieuwWachtwoord123!',
+        ]);
+
+        $this->assertGuest();
+
+        // Een gedeactiveerde klant mag het dashboard niet bereiken.
+        $this->get(route('customer.dashboard'))
+            ->assertRedirect(route('login'));
+    }
+
+    public function test_deactivated_customer_is_logged_out_during_active_session(): void
+    {
+        $customerRole = Role::firstOrCreate(
+            ['name' => 'customer'],
+            ['display_name' => 'Klant']
+        );
+
+        $customer = Customer::create([
+            'company_name' => 'Restaurant De Markt',
+            'contact_name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'billing_country' => 'BE',
+            'delivery_country' => 'BE',
+            'is_active' => true,
+        ]);
+
+        $user = User::factory()->create([
+            'name' => 'Jan Peeters',
+            'email' => 'jan@demarkt.be',
+            'role_id' => $customerRole->id,
+            'customer_id' => $customer->id,
+            'email_verified_at' => now(),
+            'password_activated_at' => now(),
+        ]);
+
+        // De klant is aangemeld en heeft toegang.
+        $this->actingAs($user)
+            ->get(route('customer.dashboard'))
+            ->assertOk();
+
+        $this->assertAuthenticatedAs($user);
+
+        // Geert deactiveert de klant terwijl die aangemeld is.
+        $customer->update([
+            'is_active' => false,
+        ]);
+
+        // Bij de volgende aanvraag moet de middleware ingrijpen.
+        $this->get(route('customer.dashboard'))
+            ->assertRedirect(route('login'));
+
+        // De klant mag niet langer aangemeld zijn.
+        $this->assertGuest();
+
+        // Ook een volgende poging om het dashboard te openen
+        // moet naar de loginpagina leiden.
+        $this->get(route('customer.dashboard'))
+            ->assertRedirect(route('login'));
+    }
 }
