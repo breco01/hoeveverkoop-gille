@@ -1,0 +1,197 @@
+<?php
+
+namespace App\Http\Controllers\Admin;
+
+use App\Http\Controllers\Controller;
+use App\Models\Product;
+use App\Models\ProductCategory;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
+use Inertia\Inertia;
+use Inertia\Response;
+
+class ProductController extends Controller
+{
+    public function index(Request $request): Response
+    {
+        $search = trim((string) $request->query('search', ''));
+        $categoryId = $request->query('category');
+
+        $products = Product::query()
+            ->with('category:id,name')
+            ->when($search !== '', function ($query) use ($search) {
+                $query->where(function ($query) use ($search) {
+                    $query->where('name', 'like', "%{$search}%")
+                        ->orWhere('sku', 'like', "%{$search}%")
+                        ->orWhere('description', 'like', "%{$search}%");
+                });
+            })
+            ->when(
+                filter_var($categoryId, FILTER_VALIDATE_INT) !== false
+                    && (int) $categoryId > 0,
+                fn ($query) => $query->where(
+                    'product_category_id',
+                    (int) $categoryId
+                )
+            )
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->paginate(15)
+            ->withQueryString();
+
+        $categories = ProductCategory::query()
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->get(['id', 'name', 'is_active']);
+
+        return Inertia::render('admin/products/index', [
+            'products' => $products,
+            'categories' => $categories,
+            'filters' => [
+                'search' => $search,
+                'category' => $categoryId,
+            ],
+        ]);
+    }
+
+    public function create(): Response
+    {
+        return Inertia::render('admin/products/create', [
+            'categories' => ProductCategory::query()
+                ->where('is_active', true)
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name']),
+        ]);
+    }
+
+    public function store(Request $request): RedirectResponse
+    {
+        $validated = $request->validate($this->productRules());
+
+        $validated['slug'] = $this->generateUniqueSlug(
+            $validated['name']
+        );
+
+        Product::create($validated);
+
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'Het product is succesvol aangemaakt.');
+    }
+
+    public function edit(Product $product): Response
+    {
+        return Inertia::render('admin/products/edit', [
+            'product' => $product,
+            'categories' => ProductCategory::query()
+                ->where(function ($query) use ($product) {
+                    $query->where('is_active', true)
+                        ->orWhereKey($product->product_category_id);
+                })
+                ->orderBy('sort_order')
+                ->orderBy('name')
+                ->get(['id', 'name']),
+        ]);
+    }
+
+    public function update(
+        Request $request,
+        Product $product
+    ): RedirectResponse {
+        $validated = $request->validate(
+            $this->productRules($product->id)
+        );
+
+        if ($product->name !== $validated['name']) {
+            $validated['slug'] = $this->generateUniqueSlug(
+                $validated['name'],
+                $product->id
+            );
+        }
+
+        $product->update($validated);
+
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'Het product is succesvol bijgewerkt.');
+    }
+
+    private function productRules(?int $productId = null): array
+    {
+        return [
+            'product_category_id' => [
+                'required',
+                'integer',
+                Rule::exists('product_categories', 'id')
+                    ->where(function ($query) use ($productId) {
+                        $query->where('is_active', true);
+
+                        if ($productId !== null) {
+                            $currentCategoryId = Product::query()
+                                ->whereKey($productId)
+                                ->value('product_category_id');
+
+                            $query->orWhere('id', $currentCategoryId);
+                        }
+                    }),
+            ],
+            'name' => ['required', 'string', 'max:255'],
+            'sku' => [
+                'nullable',
+                'string',
+                'max:100',
+                Rule::unique('products', 'sku')->ignore($productId),
+            ],
+            'description' => ['nullable', 'string', 'max:5000'],
+            'unit' => ['required', 'string', 'max:50'],
+            'unit_quantity' => [
+                'required',
+                'numeric',
+                'gt:0',
+                'decimal:0,3',
+                'max:9999999.999',
+            ],
+            'price' => [
+                'required',
+                'numeric',
+                'min:0',
+                'decimal:0,2',
+                'max:99999999.99',
+            ],
+            'sort_order' => ['required', 'integer', 'min:0'],
+            'is_active' => ['required', 'boolean'],
+        ];
+    }
+
+    private function generateUniqueSlug(
+        string $name,
+        ?int $ignoreProductId = null
+    ): string {
+        $baseSlug = Str::slug($name);
+
+        if ($baseSlug === '') {
+            $baseSlug = 'product';
+        }
+
+        $slug = $baseSlug;
+        $counter = 2;
+
+        while (
+            Product::query()
+                ->where('slug', $slug)
+                ->when(
+                    $ignoreProductId !== null,
+                    fn ($query) => $query->whereKeyNot($ignoreProductId)
+                )
+                ->exists()
+        ) {
+            $slug = "{$baseSlug}-{$counter}";
+            $counter++;
+        }
+
+        return $slug;
+    }
+}

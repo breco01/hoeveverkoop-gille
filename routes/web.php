@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\ProductCategoryController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Admin\ProductController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -71,21 +73,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('role:admin,system_admin')->group(function () {
 
-        // Beheerdersdashboard
+        /*
+        |--------------------------------------------------------------------------
+        | Beheerdersdashboard
+        |--------------------------------------------------------------------------
+        */
+
         Route::get('/admin', function () {
             return Inertia::render('admin/dashboard');
         })->name('admin.dashboard');
-
-        /*
-        |--------------------------------------------------------------------------
-        | Klantenbeheer
-        |--------------------------------------------------------------------------
-        |
-        | Zakelijke klanten raadplegen en registreren.
-        | Uitsluitend voor beheerders en systeembeheerders.
-        |
-        */
-
 
         /*
         |--------------------------------------------------------------------------
@@ -118,6 +114,72 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/admin/customers/{customer}', [CustomerController::class, 'update'])
             ->whereNumber('customer')
             ->name('admin.customers.update');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Productbeheer
+        |--------------------------------------------------------------------------
+        |
+        | Producten raadplegen, registreren en bewerken.
+        | Uitsluitend toegankelijk voor beheerders en systeembeheerders.
+        |
+        */
+
+        // Productoverzicht
+        Route::get('/admin/products', [ProductController::class, 'index'])
+            ->name('admin.products.index');
+
+        // Formulier voor nieuw product
+        Route::get('/admin/products/create', [ProductController::class, 'create'])
+            ->name('admin.products.create');
+
+        // Nieuw product opslaan
+        Route::post('/admin/products', [ProductController::class, 'store'])
+            ->name('admin.products.store');
+
+        // Formulier voor bestaand product
+        Route::get('/admin/products/{product}/edit', [ProductController::class, 'edit'])
+            ->whereNumber('product')
+            ->name('admin.products.edit');
+
+        // Bestaand product bijwerken
+        Route::put('/admin/products/{product}', [ProductController::class, 'update'])
+            ->whereNumber('product')
+            ->name('admin.products.update');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Productcategoriebeheer
+        |--------------------------------------------------------------------------
+        |
+        | Productcategorieën raadplegen, aanmaken en bewerken.
+        | Categorieën kunnen gedeactiveerd worden zonder
+        | bestaande producten te verwijderen.
+        |
+        */
+
+        // Overzicht van productcategorieën
+        Route::get('/admin/product-categories', [ProductCategoryController::class, 'index'])
+            ->name('admin.product-categories.index');
+
+        // Formulier voor nieuwe productcategorie
+        Route::get('/admin/product-categories/create', [ProductCategoryController::class, 'create'])
+            ->name('admin.product-categories.create');
+
+        // Nieuwe productcategorie opslaan
+        Route::post('/admin/product-categories', [ProductCategoryController::class, 'store'])
+            ->name('admin.product-categories.store');
+
+        // Formulier voor bestaande productcategorie
+        Route::get('/admin/product-categories/{productCategory}/edit', [ProductCategoryController::class, 'edit'])
+            ->whereNumber('productCategory')
+            ->name('admin.product-categories.edit');
+
+        // Bestaande productcategorie bijwerken
+        Route::put('/admin/product-categories/{productCategory}', [ProductCategoryController::class, 'update'])
+            ->whereNumber('productCategory')
+            ->name('admin.product-categories.update');
+
     });
 
     /*
