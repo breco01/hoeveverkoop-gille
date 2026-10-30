@@ -21,6 +21,7 @@ type Product = {
     price: string;
     sort_order: number;
     is_active: boolean;
+    image_url: string | null;
     category: {
         id: number;
         name: string;
@@ -274,18 +275,39 @@ export default function Index({ products, categories, filters }: Props) {
                                         className="border-b transition-colors last:border-0 hover:bg-muted/30"
                                     >
                                         <td className="px-4 py-3">
-                                            <div className="font-medium">
-                                                {product.name}
-                                            </div>
+                                            <div className="flex items-center gap-3">
+                                                {product.image_url ? (
+                                                    <img
+                                                        src={product.image_url}
+                                                        alt={`Afbeelding van ${product.name}`}
+                                                        className="h-14 w-14 shrink-0 rounded-md border bg-muted object-cover"
+                                                        loading="lazy"
+                                                    />
+                                                ) : (
+                                                    <div
+                                                        className="flex h-14 w-14 shrink-0 items-center justify-center rounded-md border bg-muted text-xs text-muted-foreground"
+                                                        aria-label="Geen productafbeelding"
+                                                        title="Geen productafbeelding"
+                                                    >
+                                                        Geen foto
+                                                    </div>
+                                                )}
 
-                                            {product.description && (
-                                                <p
-                                                    className="mt-1 max-w-xs truncate text-xs text-muted-foreground"
-                                                    title={product.description}
-                                                >
-                                                    {product.description}
-                                                </p>
-                                            )}
+                                                <div className="min-w-0">
+                                                    <div className="font-medium">
+                                                        {product.name}
+                                                    </div>
+
+                                                    {product.description && (
+                                                        <p
+                                                            className="mt-1 max-w-xs truncate text-xs text-muted-foreground"
+                                                            title={product.description}
+                                                        >
+                                                            {product.description}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            </div>
                                         </td>
 
                                         <td className="px-4 py-3 text-muted-foreground">

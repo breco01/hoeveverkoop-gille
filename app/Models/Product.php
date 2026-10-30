@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Storage;
 
 class Product extends Model
 {
@@ -27,6 +29,15 @@ class Product extends Model
         'image_path',
         'sort_order',
         'is_active',
+    ];
+
+    /**
+     * Attributes automatically included in JSON responses.
+     *
+     * @var list<string>
+     */
+    protected $appends = [
+        'image_url',
     ];
 
     /**
@@ -53,6 +64,22 @@ class Product extends Model
         return $this->belongsTo(
             ProductCategory::class,
             'product_category_id'
+        );
+    }
+
+    /**
+     * Get the public URL of the product image.
+     *
+     * Returns null when the product has no image.
+     *
+     * @return Attribute<string|null, never>
+     */
+    protected function imageUrl(): Attribute
+    {
+        return Attribute::get(
+            fn(): ?string => $this->image_path
+                ? Storage::disk('public')->url($this->image_path)
+                : null
         );
     }
 }

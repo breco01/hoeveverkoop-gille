@@ -1,7 +1,8 @@
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useEffect, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 
 type ProductCategory = {
     id: number;
@@ -20,6 +21,7 @@ type Product = {
     price: string;
     sort_order: number;
     is_active: boolean;
+    image_url: string | null;
 };
 
 type Props = {
@@ -52,7 +54,7 @@ export default function ProductEdit({ product, categories }: Props) {
     const {
         data,
         setData,
-        put,
+        post,
         errors,
         processing,
         isDirty,
@@ -66,13 +68,69 @@ export default function ProductEdit({ product, categories }: Props) {
         price: String(product.price),
         sort_order: String(product.sort_order),
         is_active: product.is_active,
+        image: null as File | null,
+        remove_image: false,
+        _method: 'put',
     });
+
+    const [imagePreview, setImagePreview] = useState<string | null>(null);
+    const [imageError, setImageError] = useState<string | null>(null);
+
+    useEffect(() => {
+        if (!data.image) {
+            setImagePreview(null);
+            return;
+        }
+
+        const objectUrl = URL.createObjectURL(data.image);
+        setImagePreview(objectUrl);
+
+        return () => URL.revokeObjectURL(objectUrl);
+    }, [data.image]);
+
+    const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0] ?? null;
+        setImageError(null);
+
+        if (!file) {
+            setData('image', null);
+            return;
+        }
+
+        if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+            setImageError('Kies een JPG-, PNG- of WebP-afbeelding.');
+            setData('image', null);
+            event.target.value = '';
+            return;
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
+            setImageError('De afbeelding mag maximaal 5 MB groot zijn.');
+            setData('image', null);
+            event.target.value = '';
+            return;
+        }
+
+        setData((previous) => ({
+            ...previous,
+            image: file,
+            remove_image: false,
+        }));
+    };
+
+    const clearSelectedImage = () => {
+        setData('image', null);
+        setImageError(null);
+        const input = document.getElementById('image') as HTMLInputElement | null;
+        if (input) input.value = '';
+    };
 
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
 
-        put(`/admin/products/${product.id}`, {
+        post(`/admin/products/${product.id}`, {
             preserveScroll: true,
+            forceFormData: true,
         });
     };
 
@@ -100,6 +158,71 @@ export default function ProductEdit({ product, categories }: Props) {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                    {/* Compacte productafbeelding */}
+                    <section className="rounded-xl border bg-card p-4">
+                        <div className="flex items-center gap-4">
+                            <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
+                                {imagePreview || (product.image_url && !data.remove_image) ? (
+                                    <img
+                                        src={imagePreview ?? product.image_url ?? undefined}
+                                        alt={`Afbeelding van ${product.name}`}
+                                        className="h-full w-full object-cover"
+                                    />
+                                ) : (
+                                    <span className="text-center text-[10px] text-muted-foreground">Geen foto</span>
+                                )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium">Productafbeelding</p>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                    Optioneel · JPG, PNG of WebP · max. 5 MB
+                                </p>
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                                    <label
+                                        htmlFor="image"
+                                        className="inline-flex cursor-pointer items-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+                                    >
+                                        {data.image || (product.image_url && !data.remove_image)
+                                            ? 'Afbeelding wijzigen'
+                                            : 'Afbeelding toevoegen'}
+                                    </label>
+                                    <input
+                                        id="image"
+                                        name="image"
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp"
+                                        onChange={handleImageChange}
+                                        aria-label="Productafbeelding selecteren"
+                                        aria-invalid={Boolean(errors.image || imageError)}
+                                        className="sr-only"
+                                    />
+                                    {data.image ? (
+                                        <button type="button" onClick={clearSelectedImage} className="text-xs text-muted-foreground hover:underline">
+                                            Selectie annuleren
+                                        </button>
+                                    ) : product.image_url ? (
+                                        <button
+                                            type="button"
+                                            onClick={() => setData('remove_image', !data.remove_image)}
+                                            className="text-xs text-destructive hover:underline"
+                                        >
+                                            {data.remove_image ? 'Verwijderen ongedaan maken' : 'Afbeelding verwijderen'}
+                                        </button>
+                                    ) : null}
+                                </div>
+                                {data.remove_image && !data.image && (
+                                    <p className="mt-2 text-xs text-muted-foreground">De afbeelding wordt verwijderd na het opslaan.</p>
+                                )}
+                                {(errors.image || imageError) && (
+                                    <p className="mt-2 text-xs text-destructive">{imageError || errors.image}</p>
+                                )}
+                                {errors.remove_image && (
+                                    <p className="mt-2 text-xs text-destructive">{errors.remove_image}</p>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+
                     {/* Algemene productgegevens */}
                     <section className="space-y-4 rounded-xl border bg-card p-5">
                         <h2 className="text-lg font-semibold">

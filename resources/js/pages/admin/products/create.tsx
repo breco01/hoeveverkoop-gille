@@ -1,7 +1,8 @@
 import AppLayout from '@/layouts/app-layout';
 import type { BreadcrumbItem } from '@/types';
 import { Head, Link, useForm } from '@inertiajs/react';
-import type { FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { ChangeEvent, FormEvent } from 'react';
 
 type ProductCategory = {
     id: number;
@@ -41,6 +42,7 @@ export default function ProductCreate({ categories }: Props) {
         name: '',
         sku: '',
         description: '',
+        image: null as File | null,
         unit: 'kg',
         unit_quantity: '1',
         price: '',
@@ -48,11 +50,62 @@ export default function ProductCreate({ categories }: Props) {
         is_active: true,
     });
 
+    const [imagePreview, setImagePreview] = useState<string | null>(null);
+    const [imageError, setImageError] = useState<string | null>(null);
+    const imageInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        if (!data.image) {
+            setImagePreview(null);
+            return;
+        }
+
+        const url = URL.createObjectURL(data.image);
+        setImagePreview(url);
+
+        return () => URL.revokeObjectURL(url);
+    }, [data.image]);
+
+    const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
+        const file = event.target.files?.[0] ?? null;
+        setImageError(null);
+
+        if (!file) {
+            setData('image', null);
+            return;
+        }
+
+        const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+
+        if (!allowedTypes.includes(file.type)) {
+            setImageError('Kies een JPG-, PNG- of WebP-afbeelding.');
+            setData('image', null);
+            event.target.value = '';
+            return;
+        }
+
+        if (file.size > 5 * 1024 * 1024) {
+            setImageError('De afbeelding mag maximaal 5 MB groot zijn.');
+            setData('image', null);
+            event.target.value = '';
+            return;
+        }
+
+        setData('image', file);
+    };
+
+    const clearSelectedImage = () => {
+        setData('image', null);
+        setImageError(null);
+        if (imageInputRef.current) imageInputRef.current.value = '';
+    };
+
     const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
 
         post('/admin/products', {
             preserveScroll: true,
+            forceFormData: true,
         });
     };
 
@@ -81,6 +134,64 @@ export default function ProductCreate({ categories }: Props) {
                 </div>
 
                 <form onSubmit={handleSubmit} className="space-y-6">
+                    {/* Compacte productafbeelding */}
+                    <section className="rounded-xl border bg-card p-4">
+                        <div className="flex items-center gap-4">
+                            <div className="flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-md border bg-muted/40">
+                                {imagePreview ? (
+                                    <img
+                                        src={imagePreview}
+                                        alt="Voorbeeld van de productafbeelding"
+                                        className="h-full w-full object-cover"
+                                    />
+                                ) : (
+                                    <span className="text-center text-[10px] text-muted-foreground">
+                                        Geen foto
+                                    </span>
+                                )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                                <p className="text-sm font-medium">Productafbeelding</p>
+                                <p className="mt-0.5 text-xs text-muted-foreground">
+                                    Optioneel · JPG, PNG of WebP · max. 5 MB
+                                </p>
+                                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+                                    <label
+                                        htmlFor="image"
+                                        className="inline-flex cursor-pointer items-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors hover:bg-accent"
+                                    >
+                                        {data.image ? 'Afbeelding wijzigen' : 'Afbeelding toevoegen'}
+                                    </label>
+                                    <input
+                                        ref={imageInputRef}
+                                        id="image"
+                                        name="image"
+                                        type="file"
+                                        accept="image/jpeg,image/png,image/webp"
+                                        onChange={handleImageChange}
+                                        aria-label="Productafbeelding selecteren"
+                                        aria-invalid={Boolean(errors.image || imageError)}
+                                        className="sr-only"
+                                    />
+                                    {data.image && (
+                                        <button
+                                            type="button"
+                                            onClick={clearSelectedImage}
+                                            className="text-xs text-muted-foreground hover:underline"
+                                        >
+                                            Selectie annuleren
+                                        </button>
+                                    )}
+                                </div>
+                                {(imageError || errors.image) && (
+                                    <p className="mt-2 text-xs text-destructive" role="alert">
+                                        {imageError || errors.image}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    </section>
+
                     {/* Algemene productgegevens */}
                     <section className="space-y-4 rounded-xl border bg-card p-5">
                         <h2 className="text-lg font-semibold">

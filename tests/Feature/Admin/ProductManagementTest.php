@@ -8,6 +8,8 @@ use App\Models\ProductCategory;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -702,5 +704,156 @@ class ProductManagementTest extends TestCase
                     ->where('products.total', 20)
                     ->where('products.last_page', 2)
             );
+    }
+
+
+    // ---------------------------------------------------------
+    // PRODUCTAFBEELDINGEN
+    // ---------------------------------------------------------
+
+    public function test_admin_can_create_product_with_image(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'image' => UploadedFile::fake()->image('aardappelen.jpg'),
+            ]))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $product = Product::firstOrFail();
+        $this->assertNotNull($product->image_path);
+        $this->assertStringStartsWith('products/', $product->image_path);
+        Storage::disk('public')->assertExists($product->image_path);
+        $this->assertSame(
+            Storage::disk('public')->url($product->image_path),
+            $product->image_url
+        );
+    }
+
+    public function test_product_without_image_has_no_image_url(): void
+    {
+        $product = $this->createProduct($this->createCategory());
+
+        $this->assertNull($product->image_path);
+        $this->assertNull($product->image_url);
+        $this->assertArrayHasKey('image_url', $product->toArray());
+    }
+
+    public function test_admin_can_replace_existing_product_image(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $oldPath = UploadedFile::fake()->image('oud.jpg')->store('products', 'public');
+        $product = $this->createProduct($category, ['image_path' => $oldPath]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.update', $product), array_merge(
+                $this->validProductData($category, [
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'image' => UploadedFile::fake()->image('nieuw.png'),
+                ]),
+                ['_method' => 'PUT']
+            ))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $newPath = $product->fresh()->image_path;
+        $this->assertNotNull($newPath);
+        $this->assertNotSame($oldPath, $newPath);
+        Storage::disk('public')->assertExists($newPath);
+        Storage::disk('public')->assertMissing($oldPath);
+    }
+
+    public function test_admin_can_remove_existing_product_image(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $path = UploadedFile::fake()->image('oud.jpg')->store('products', 'public');
+        $product = $this->createProduct($category, ['image_path' => $path]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.update', $product), $this->validProductData($category, [
+                'name' => $product->name,
+                'sku' => $product->sku,
+                'remove_image' => true,
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertNull($product->fresh()->image_path);
+        Storage::disk('public')->assertMissing($path);
+    }
+
+    public function test_updating_product_without_image_changes_keeps_existing_image(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $path = UploadedFile::fake()->image('bestaand.jpg')->store('products', 'public');
+        $product = $this->createProduct($category, ['image_path' => $path]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.update', $product), $this->validProductData($category, [
+                'name' => $product->name,
+                'sku' => $product->sku,
+                'price' => 9.95,
+            ]))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame($path, $product->fresh()->image_path);
+        Storage::disk('public')->assertExists($path);
+    }
+
+    public function test_non_image_file_is_rejected(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'image' => UploadedFile::fake()->create('document.pdf', 100, 'application/pdf'),
+            ]))
+            ->assertSessionHasErrors('image');
+
+        $this->assertSame(0, Product::count());
+        $this->assertSame([], Storage::disk('public')->allFiles('products'));
+    }
+
+    public function test_image_larger_than_five_megabytes_is_rejected(): void
+    {
+        Storage::fake('public');
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'image' => UploadedFile::fake()->image('groot.jpg')->size(5121),
+            ]))
+            ->assertSessionHasErrors('image');
+
+        $this->assertSame(0, Product::count());
+    }
+
+    public function test_customer_cannot_upload_product_image(): void
+    {
+        Storage::fake('public');
+        $customer = $this->createUserWithRole('customer');
+        $category = $this->createCategory();
+
+        $this->actingAs($customer)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'image' => UploadedFile::fake()->image('verboden.jpg'),
+            ]))
+            ->assertForbidden();
+
+        $this->assertSame(0, Product::count());
+        $this->assertSame([], Storage::disk('public')->allFiles('products'));
     }
 }
