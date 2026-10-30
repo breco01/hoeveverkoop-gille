@@ -1,6 +1,7 @@
 import { Link, usePage } from '@inertiajs/react';
 import {
     LayoutDashboard,
+    Package,
     Settings,
     Truck,
     Users,
@@ -47,6 +48,11 @@ export function AppSidebar() {
                 title: 'Beheerdersdashboard',
                 href: '/admin',
                 icon: LayoutDashboard,
+            },
+            {
+                title: 'Productbeheer',
+                href: '/admin/products',
+                icon: Package,
             },
             {
                 title: 'Klantenbeheer',
