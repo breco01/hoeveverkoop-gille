@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Storage;
 
 class Product extends Model
@@ -68,6 +70,26 @@ class Product extends Model
     }
 
     /**
+     * The current stock record for this product.
+     *
+     * Each product can have a maximum of one stock record.
+     */
+    public function stock(): HasOne
+    {
+        return $this->hasOne(ProductStock::class);
+    }
+
+    /**
+     * The stock movement history for this product.
+     *
+     * Each product can have multiple stock movements.
+     */
+    public function stockMovements(): HasMany
+    {
+        return $this->hasMany(StockMovement::class);
+    }
+
+    /**
      * Get the public URL of the product image.
      *
      * Returns null when the product has no image.
@@ -78,7 +100,7 @@ class Product extends Model
     {
         return Attribute::get(
             fn(): ?string => $this->image_path
-                ? Storage::disk('public')->url($this->image_path)
+                ? Storage::url($this->image_path)
                 : null
         );
     }

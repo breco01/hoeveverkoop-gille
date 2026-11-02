@@ -2,8 +2,9 @@
 
 use App\Http\Controllers\Admin\CustomerController;
 use App\Http\Controllers\Admin\ProductCategoryController;
-use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Admin\ProductController;
+use App\Http\Controllers\Admin\StockController;
+use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -57,7 +58,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/customer', function () {
             return Inertia::render('customer/dashboard');
         })->name('customer.dashboard');
-
     });
 
     /*
@@ -180,6 +180,36 @@ Route::middleware(['auth', 'verified'])->group(function () {
             ->whereNumber('productCategory')
             ->name('admin.product-categories.update');
 
+        /*
+        |--------------------------------------------------------------------------
+        | Voorraadbeheer
+        |--------------------------------------------------------------------------
+        |
+        | Fysieke voorraad raadplegen, wijzigen en corrigeren.
+        | Minimumvoorraden instellen en voorraadbewegingen bekijken.
+        |
+        | Uitsluitend toegankelijk voor beheerders en systeembeheerders.
+        |
+        */
+
+        // Voorraadoverzicht
+        Route::get('/admin/stock', [StockController::class, 'index'])
+            ->name('admin.stock.index');
+
+        // Voorraaddetails en historiek van een product
+        Route::get('/admin/stock/{product}', [StockController::class, 'show'])
+            ->whereNumber('product')
+            ->name('admin.stock.show');
+
+        // Fysieke voorraad toevoegen, verminderen of corrigeren
+        Route::patch('/admin/stock/{product}', [StockController::class, 'update'])
+            ->whereNumber('product')
+            ->name('admin.stock.update');
+
+        // Minimumvoorraad van een product aanpassen
+        Route::patch('/admin/stock/{product}/minimum', [StockController::class, 'updateMinimum'])
+            ->whereNumber('product')
+            ->name('admin.stock.minimum.update');
     });
 
     /*
@@ -198,7 +228,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/driver', function () {
             return Inertia::render('driver/dashboard');
         })->name('driver.dashboard');
-
     });
 
     /*
@@ -217,9 +246,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/system', function () {
             return Inertia::render('system/dashboard');
         })->name('system.dashboard');
-
     });
-
 });
 
 /*

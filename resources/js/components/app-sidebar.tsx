@@ -1,14 +1,15 @@
-import { Link, usePage } from '@inertiajs/react';
+import { Link, usePage } from "@inertiajs/react";
 import {
+    Boxes,
     LayoutDashboard,
     Package,
     Settings,
     Truck,
     Users,
-} from 'lucide-react';
-import AppLogo from '@/components/app-logo';
-import { NavMain } from '@/components/nav-main';
-import { NavUser } from '@/components/nav-user';
+} from "lucide-react";
+import AppLogo from "@/components/app-logo";
+import { NavMain } from "@/components/nav-main";
+import { NavUser } from "@/components/nav-user";
 import {
     Sidebar,
     SidebarContent,
@@ -17,13 +18,13 @@ import {
     SidebarMenu,
     SidebarMenuButton,
     SidebarMenuItem,
-} from '@/components/ui/sidebar';
-import { dashboard } from '@/routes';
-import type { NavItem } from '@/types';
+} from "@/components/ui/sidebar";
+import { dashboard } from "@/routes";
+import type { NavItem } from "@/types";
 
 type SidebarPageProps = {
     auth: {
-        role: 'customer' | 'admin' | 'driver' | 'system_admin' | null;
+        role: "customer" | "admin" | "driver" | "system_admin" | null;
     };
 };
 
@@ -34,46 +35,51 @@ export function AppSidebar() {
 
     const mainNavItems: NavItem[] = [];
 
-    if (role === 'customer') {
+    if (role === "customer") {
         mainNavItems.push({
-            title: 'Mijn overzicht',
-            href: '/customer',
+            title: "Mijn overzicht",
+            href: "/customer",
             icon: LayoutDashboard,
         });
     }
 
-    if (role === 'admin' || role === 'system_admin') {
+    if (role === "admin" || role === "system_admin") {
         mainNavItems.push(
             {
-                title: 'Beheerdersdashboard',
-                href: '/admin',
+                title: "Beheerdersdashboard",
+                href: "/admin",
                 icon: LayoutDashboard,
             },
             {
-                title: 'Productbeheer',
-                href: '/admin/products',
+                title: "Productbeheer",
+                href: "/admin/products",
                 icon: Package,
             },
             {
-                title: 'Klantenbeheer',
-                href: '/admin/customers',
+                title: "Voorraadbeheer",
+                href: "/admin/stock",
+                icon: Boxes,
+            },
+            {
+                title: "Klantenbeheer",
+                href: "/admin/customers",
                 icon: Users,
             },
         );
     }
 
-    if (role === 'driver') {
+    if (role === "driver") {
         mainNavItems.push({
-            title: 'Mijn leveringen',
-            href: '/driver',
+            title: "Mijn leveringen",
+            href: "/driver",
             icon: Truck,
         });
     }
 
-    if (role === 'system_admin') {
+    if (role === "system_admin") {
         mainNavItems.push({
-            title: 'Systeembeheer',
-            href: '/system',
+            title: "Systeembeheer",
+            href: "/system",
             icon: Settings,
         });
     }
