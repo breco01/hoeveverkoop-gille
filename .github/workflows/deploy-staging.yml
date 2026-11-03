@@ -1,46 +1,134 @@
-
 name: Deploy Staging
 
 on:
-  workflow_dispatch:
+    workflow_dispatch:
 
 permissions:
-  contents: read
+    contents: read
+
+concurrency:
+    group: hoeveverkoopgille-staging
+    cancel-in-progress: false
 
 jobs:
-  deploy:
-    name: Test Combell SSH Connection
-    runs-on: ubuntu-latest
+    deploy:
+        name: Build and Deploy to Combell
+        runs-on: ubuntu-latest
 
-    steps:
-      - name: Configure SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.COMBELL_SSH_PRIVATE_KEY }}
-          SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
-        run: |
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+        steps:
+            # 1. Repository ophalen
+            - name: Checkout repository
+              uses: actions/checkout@v4
+              with:
+                  persist-credentials: false
 
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
+            # 2. PHP configureren voor Laravel
+            - name: Setup PHP
+              uses: shivammathur/setup-php@v2
+              with:
+                  php-version: "8.5"
+                  tools: composer:v2
+                  coverage: none
 
-          ssh-keyscan -t ed25519 "$SSH_HOST" > ~/.ssh/known_hosts 2>/dev/null
+            # 3. Node.js configureren
+            - name: Setup Node.js
+              uses: actions/setup-node@v4
+              with:
+                  node-version: "26"
 
-          FINGERPRINT=$(ssh-keygen -lf ~/.ssh/known_hosts -E sha256 | awk '{print $2}')
-          EXPECTED="SHA256:n2nr7RXIEyct9vqtOuNQc2KrVmZhQ4VyHgrO7ETHCHY"
+            # 4. pnpm installeren
+            - name: Install pnpm
+              run: npm install --global pnpm@12.11.2
 
-          if [ "$FINGERPRINT" != "$EXPECTED" ]; then
-            echo "SSH host fingerprint mismatch"
-            exit 1
-          fi
+            # 5. PHP-dependencies voor de build installeren
+            - name: Install Composer dependencies
+              run: composer install --no-interaction --prefer-dist --no-progress
 
-          chmod 600 ~/.ssh/known_hosts
+            # 6. Frontend-dependencies installeren
+            - name: Install frontend dependencies
+              run: pnpm install --frozen-lockfile
 
-      - name: Test SSH connection
-        env:
-          SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
-          SSH_USER: ${{ vars.COMBELL_SSH_USER }}
-          DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
-        run: |
-          ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
-            "cd '$DEPLOY_PATH' && git status -sb"
+            # 7. React-frontend bouwen
+            - name: Build frontend
+              run: pnpm build
+
+            # 8. Controleren of de build geslaagd is
+            - name: Verify build
+              run: |
+                  test -f public/build/manifest.json
+                  echo "Frontend build successful"
+
+            # 9. SSH configureren
+            - name: Configure SSH
+              env:
+                  SSH_PRIVATE_KEY: ${{ secrets.COMBELL_SSH_PRIVATE_KEY }}
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+              run: |
+                  set -e
+
+                  mkdir -p ~/.ssh
+                  chmod 700 ~/.ssh
+
+                  printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+                  chmod 600 ~/.ssh/id_ed25519
+
+                  ssh-keyscan -t ed25519 "$SSH_HOST" \
+                    > ~/.ssh/known_hosts 2>/dev/null
+
+                  FINGERPRINT=$(ssh-keygen -lf ~/.ssh/known_hosts -E sha256 | awk '{print $2}')
+                  EXPECTED="SHA256:n2nr7RXIEyct9vqtOuNQc2KrVmZhQ4VyHgrO7ETHCHY"
+
+                  if [ "$FINGERPRINT" != "$EXPECTED" ]; then
+                    echo "SSH host fingerprint mismatch"
+                    exit 1
+                  fi
+
+                  chmod 600 ~/.ssh/known_hosts
+
+            # 10. Laravel-code ophalen op Combell
+            - name: Update Laravel application
+              env:
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+                  SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+                  DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+              run: |
+                  ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+                    "cd '$DEPLOY_PATH' && \
+                     GIT_SSH_COMMAND='ssh -i ~/.ssh/hoeveverkoopgille_deploy -o IdentitiesOnly=yes' \
+                     git pull --ff-only origin main && \
+                     composer install --no-dev --prefer-dist --optimize-autoloader --no-interaction --no-scripts"
+
+            # 11. Gebouwde frontend naar Combell uploaden
+            - name: Upload frontend build
+              env:
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+                  SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+                  DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+              run: |
+                  tar -czf - -C public build | \
+                    ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+                      "cd '$DEPLOY_PATH/public' && tar -xzf -"
+
+            # 12. Laravel afronden
+            - name: Finalize Laravel deployment
+              env:
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+                  SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+                  DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+              run: |
+                  ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+                    "cd '$DEPLOY_PATH' && \
+                     php artisan package:discover --ansi && \
+                     php artisan optimize:clear"
+
+            # 13. Deployment controleren
+            - name: Verify deployment
+              env:
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+                  SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+                  DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+              run: |
+                  ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+                    "cd '$DEPLOY_PATH' && \
+                     test -f public/build/manifest.json && \
+                     echo 'Staging deployment successful'"
