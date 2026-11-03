@@ -42,3 +42,8 @@ yarn-error.log
 /boost.json
 /opencode.json
 /opencode.jsonc
+
+# Local database and backups
+/database/*.sqlite
+/database/*.sqlite-*
+/database/backups/

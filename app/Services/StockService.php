@@ -73,6 +73,8 @@ class StockService
         ?User $user = null,
         ?string $reason = null
     ): StockMovement {
+        $this->validateStockQuantity($product, $newQuantity);
+
         $target = $this->toUnits($newQuantity);
 
         return $this->execute(
@@ -165,6 +167,9 @@ class StockService
         ?string $reason,
         ?Model $reference = null
     ): StockMovement {
+        $this->validateStockQuantity($product, $quantityChange);
+        $this->validateStockQuantity($product, $reservedChange);
+
         $physicalDelta = $this->toUnits($quantityChange);
         $reservedDelta = $this->toUnits($reservedChange);
 
@@ -295,6 +300,25 @@ class StockService
 
             return $movement;
         }, 5);
+    }
+
+    /**
+     * Validate the quantity precision for the product's stock unit.
+     */
+    private function validateStockQuantity(
+        Product $product,
+        string $quantity
+    ): void {
+        $units = $this->toUnits($quantity);
+
+        if (
+            $product->stock_unit === 'package'
+            && $units % self::SCALE !== 0
+        ) {
+            throw new InvalidArgumentException(
+                'Voor verpakte producten moet de hoeveelheid een volledig aantal zakken zijn.'
+            );
+        }
     }
 
     /**

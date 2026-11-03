@@ -18,6 +18,10 @@ interface StockProduct {
     name: string;
     sku: string | null;
     unit: string;
+    unit_quantity: string;
+    stock_unit: "package" | "kg";
+    stock_unit_label: string;
+    total_weight: string;
     category: string | null;
     is_active: boolean;
     quantity: string;
@@ -47,8 +51,14 @@ interface PaginatedProducts {
 
 interface Props {
     products: PaginatedProducts;
+    statistics: {
+        total_products: number;
+        low_stock: number;
+        out_of_stock: number;
+    };
     filters: {
         search: string;
+        status: string;
     };
 }
 
@@ -97,23 +107,41 @@ function StockStatus({ product }: { product: StockProduct }) {
     );
 }
 
-export default function StockIndex({ products, filters }: Props) {
+const stockStatusFilters = [
+    { value: "all", label: "Alle producten" },
+    { value: "active", label: "Actief" },
+    { value: "inactive", label: "Inactief" },
+    { value: "low_stock", label: "Lage voorraad" },
+    { value: "out_of_stock", label: "Uitgeput" },
+] as const;
+
+export default function StockIndex({ products, statistics, filters }: Props) {
     const [search, setSearch] = useState(filters.search ?? "");
 
-    const lowStockCount = products.data.filter(
-        (product) => product.is_low_stock && !product.is_out_of_stock,
-    ).length;
-
-    const outOfStockCount = products.data.filter(
-        (product) => product.is_out_of_stock,
-    ).length;
+    const handleStatusChange = (status: string) => {
+        router.get(
+            "/admin/stock",
+            {
+                ...(filters.search ? { search: filters.search } : {}),
+                ...(status !== "all" ? { status } : {}),
+            },
+            {
+                preserveState: true,
+                preserveScroll: true,
+                replace: true,
+            },
+        );
+    };
 
     function handleSearch(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
 
         router.get(
             "/admin/stock",
-            { search },
+            {
+                ...(search.trim() ? { search: search.trim() } : {}),
+                ...(filters.status !== "all" ? { status: filters.status } : {}),
+            },
             {
                 preserveState: true,
                 preserveScroll: true,
@@ -127,7 +155,9 @@ export default function StockIndex({ products, filters }: Props) {
 
         router.get(
             "/admin/stock",
-            {},
+            {
+                ...(filters.status !== "all" ? { status: filters.status } : {}),
+            },
             {
                 preserveState: true,
                 preserveScroll: true,
@@ -173,7 +203,7 @@ export default function StockIndex({ products, filters }: Props) {
                         </div>
 
                         <p className="mt-3 text-3xl font-semibold">
-                            {products.total}
+                            {statistics.total_products}
                         </p>
 
                         <p className="mt-1 text-xs text-muted-foreground">
@@ -191,11 +221,11 @@ export default function StockIndex({ products, filters }: Props) {
                         </div>
 
                         <p className="mt-3 text-3xl font-semibold">
-                            {lowStockCount}
+                            {statistics.low_stock}
                         </p>
 
                         <p className="mt-1 text-xs text-muted-foreground">
-                            Op deze pagina
+                            Actieve producten
                         </p>
                     </div>
 
@@ -209,11 +239,11 @@ export default function StockIndex({ products, filters }: Props) {
                         </div>
 
                         <p className="mt-3 text-3xl font-semibold">
-                            {outOfStockCount}
+                            {statistics.out_of_stock}
                         </p>
 
                         <p className="mt-1 text-xs text-muted-foreground">
-                            Op deze pagina
+                            Actieve producten
                         </p>
                     </div>
                 </div>
@@ -258,6 +288,31 @@ export default function StockIndex({ products, filters }: Props) {
                         </form>
                     </div>
 
+                    {/* Voorraadfilters */}
+                    <div className="flex justify-center gap-2 overflow-x-auto border-b px-5 py-3">
+                        {stockStatusFilters.map((filter) => {
+                            const isSelected = filters.status === filter.value;
+
+                            return (
+                                <button
+                                    key={filter.value}
+                                    type="button"
+                                    onClick={() =>
+                                        handleStatusChange(filter.value)
+                                    }
+                                    aria-pressed={isSelected}
+                                    className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-medium transition-colors ${
+                                        isSelected
+                                            ? "border-primary bg-primary/10 text-primary"
+                                            : "border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground"
+                                    }`}
+                                >
+                                    {filter.label}
+                                </button>
+                            );
+                        })}
+                    </div>
+
                     {filters.search && (
                         <div className="flex items-center gap-3 border-b bg-muted/30 px-5 py-3 text-sm">
                             <span className="text-muted-foreground">
@@ -290,8 +345,16 @@ export default function StockIndex({ products, filters }: Props) {
 
                             <p className="mt-2 max-w-md text-sm text-muted-foreground">
                                 {filters.search
-                                    ? "Er zijn geen producten die overeenkomen met je zoekopdracht."
-                                    : "Er zijn momenteel nog geen producten geregistreerd."}
+                                    ? "Er zijn geen producten die overeenkomen met je zoekopdracht en de geselecteerde filter."
+                                    : filters.status === "low_stock"
+                                      ? "Er zijn momenteel geen actieve producten met lage voorraad."
+                                      : filters.status === "out_of_stock"
+                                        ? "Er zijn momenteel geen actieve producten zonder beschikbare voorraad."
+                                        : filters.status === "active"
+                                          ? "Er zijn momenteel geen actieve producten."
+                                          : filters.status === "inactive"
+                                            ? "Er zijn momenteel geen inactieve producten."
+                                            : "Er zijn momenteel nog geen producten geregistreerd."}
                             </p>
 
                             {filters.search && (
@@ -306,7 +369,17 @@ export default function StockIndex({ products, filters }: Props) {
                         </div>
                     ) : (
                         <div className="overflow-x-auto">
-                            <table className="w-full text-left text-sm">
+                            <table className="w-full min-w-[1050px] table-fixed text-left text-sm">
+                                <colgroup>
+                                    <col className="w-[24%]" />
+                                    <col className="w-[14%]" />
+                                    <col className="w-[13%]" />
+                                    <col className="w-[13%]" />
+                                    <col className="w-[11%]" />
+                                    <col className="w-[15%]" />
+                                    <col className="w-[10%]" />
+                                </colgroup>
+
                                 <thead className="border-b bg-muted/40">
                                     <tr>
                                         <th className="px-5 py-3 font-medium">
@@ -330,7 +403,7 @@ export default function StockIndex({ products, filters }: Props) {
                                         </th>
 
                                         <th className="px-5 py-3 font-medium">
-                                            Status
+                                            Voorraadstatus
                                         </th>
 
                                         <th className="px-5 py-3 text-right font-medium">
@@ -346,39 +419,51 @@ export default function StockIndex({ products, filters }: Props) {
                                             className="transition-colors hover:bg-muted/30"
                                         >
                                             <td className="px-5 py-4">
-                                                <div className="font-medium">
-                                                    {product.name}
-                                                </div>
+                                                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <span className="font-medium">
+                                                        {product.name}
+                                                    </span>
 
-                                                <div className="mt-1 text-xs text-muted-foreground">
-                                                    {product.category ??
-                                                        "Geen categorie"}
-
-                                                    {product.sku && (
-                                                        <>
-                                                            {" · "}
-                                                            {product.sku}
-                                                        </>
+                                                    {!product.is_active && (
+                                                        <span className="inline-flex shrink-0 items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-[11px] font-medium leading-none text-muted-foreground">
+                                                            Inactief
+                                                        </span>
                                                     )}
                                                 </div>
 
-                                                {!product.is_active && (
-                                                    <span className="mt-1 inline-block text-xs text-muted-foreground">
-                                                        Inactief
-                                                    </span>
+                                                {product.sku && (
+                                                    <div className="mt-1 text-xs text-muted-foreground">
+                                                        {product.sku}
+                                                    </div>
                                                 )}
                                             </td>
 
                                             <td className="px-5 py-4">
-                                                <span className="font-medium">
-                                                    {formatQuantity(
-                                                        product.quantity,
-                                                    )}
-                                                </span>
+                                                <div>
+                                                    <span className="font-medium">
+                                                        {formatQuantity(
+                                                            product.quantity,
+                                                        )}
+                                                    </span>
 
-                                                <span className="ml-1 text-muted-foreground">
-                                                    {product.unit}
-                                                </span>
+                                                    <span className="ml-1 text-muted-foreground">
+                                                        {
+                                                            product.stock_unit_label
+                                                        }
+                                                    </span>
+                                                </div>
+
+                                                {product.stock_unit ===
+                                                    "package" &&
+                                                    Number(product.quantity) >
+                                                        0 && (
+                                                        <div className="mt-1 text-xs text-muted-foreground">
+                                                            {formatQuantity(
+                                                                product.total_weight,
+                                                            )}{" "}
+                                                            kg totaal
+                                                        </div>
+                                                    )}
                                             </td>
 
                                             <td className="px-5 py-4">
@@ -387,7 +472,7 @@ export default function StockIndex({ products, filters }: Props) {
                                                 )}
 
                                                 <span className="ml-1 text-muted-foreground">
-                                                    {product.unit}
+                                                    {product.stock_unit_label}
                                                 </span>
                                             </td>
 
@@ -399,7 +484,7 @@ export default function StockIndex({ products, filters }: Props) {
                                                 </span>
 
                                                 <span className="ml-1 text-muted-foreground">
-                                                    {product.unit}
+                                                    {product.stock_unit_label}
                                                 </span>
                                             </td>
 
@@ -409,7 +494,7 @@ export default function StockIndex({ products, filters }: Props) {
                                                 )}
 
                                                 <span className="ml-1 text-muted-foreground">
-                                                    {product.unit}
+                                                    {product.stock_unit_label}
                                                 </span>
                                             </td>
 

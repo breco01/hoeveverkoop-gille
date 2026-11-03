@@ -30,6 +30,43 @@ class StockController extends Controller
     {
         $search = trim((string) $request->query('search', ''));
 
+        $allowedStatuses = ['all', 'active', 'inactive', 'low_stock', 'out_of_stock'];
+
+        $status = (string) $request->query('status', 'all');
+
+        if (!in_array($status, $allowedStatuses, true)) {
+            $status = 'all';
+        }
+
+        // Bereken de voorraadstatistieken over alle actieve producten.
+        // Deze cijfers zijn onafhankelijk van zoeken en paginering.
+        $stockStatistics = [
+            'total_products' => Product::query()->count(),
+            'low_stock' => 0,
+            'out_of_stock' => 0,
+        ];
+
+        Product::query()
+            ->where('is_active', true)
+            ->with('stock')
+            ->chunkById(200, function ($products) use (&$stockStatistics) {
+                foreach ($products as $product) {
+                    $stock = $product->stock;
+
+                    // Een product zonder voorraadregistratie is uitgeput.
+                    if ($stock === null || $stock->is_out_of_stock) {
+                        $stockStatistics['out_of_stock']++;
+
+                        continue;
+                    }
+
+                    // Uitgeputte producten worden niet dubbel geteld.
+                    if ($stock->is_low_stock) {
+                        $stockStatistics['low_stock']++;
+                    }
+                }
+            });
+
         $products = Product::query()
             ->with(['category', 'stock'])
             ->when($search !== '', function ($query) use ($search) {
@@ -38,7 +75,48 @@ class StockController extends Controller
                         ->orWhere('sku', 'like', "%{$search}%");
                 });
             })
-            ->orderBy('name')
+            ->when($status !== 'all', function ($query) use ($status) {
+                switch ($status) {
+                    case 'active':
+                        $query->where('is_active', true);
+                        break;
+
+                    case 'inactive':
+                        $query->where('is_active', false);
+                        break;
+
+                    case 'low_stock':
+                        $query
+                            ->where('is_active', true)
+                            ->whereHas('stock', function ($stockQuery) {
+                                $stockQuery
+                                    ->where('minimum_quantity', '>', 0)
+                                    ->whereRaw(
+                                        '(quantity - reserved_quantity) > 0'
+                                    )
+                                    ->whereRaw(
+                                        '(quantity - reserved_quantity) <= minimum_quantity'
+                                    );
+                            });
+                        break;
+
+                    case 'out_of_stock':
+                        $query
+                            ->where('is_active', true)
+                            ->where(function ($query) {
+                                $query
+                                    ->whereDoesntHave('stock')
+                                    ->orWhereHas('stock', function ($stockQuery) {
+                                        $stockQuery->whereRaw(
+                                            '(quantity - reserved_quantity) <= 0'
+                                        );
+                                    });
+                            });
+                        break;
+                }
+            })
+            ->orderBy('sort_order')
+            ->orderBy('id')
             ->paginate(15)
             ->withQueryString();
 
@@ -54,6 +132,19 @@ class StockController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'unit' => $product->unit,
+                'unit_quantity' => $product->unit_quantity,
+                'stock_unit' => $product->stock_unit,
+                'stock_unit_label' => $product->stock_unit_label,
+                'total_weight' => number_format(
+                    (float) $quantity * (
+                        $product->stock_unit === 'package'
+                        ? (float) $product->unit_quantity
+                        : 1
+                    ),
+                    3,
+                    '.',
+                    ''
+                ),
                 'category' => $product->category?->name,
                 'is_active' => $product->is_active,
                 'quantity' => $quantity,
@@ -72,8 +163,10 @@ class StockController extends Controller
 
         return Inertia::render('admin/stock/index', [
             'products' => $products,
+            'statistics' => $stockStatistics,
             'filters' => [
                 'search' => $search,
+                'status' => $status,
             ],
         ]);
     }
@@ -97,11 +190,24 @@ class StockController extends Controller
                 'name' => $product->name,
                 'sku' => $product->sku,
                 'unit' => $product->unit,
+                'unit_quantity' => $product->unit_quantity,
+                'stock_unit' => $product->stock_unit,
+                'stock_unit_label' => $product->stock_unit_label,
                 'category' => $product->category?->name,
                 'image_url' => $product->image_url,
                 'is_active' => $product->is_active,
                 'stock' => [
                     'quantity' => $product->stock?->quantity ?? '0.000',
+                    'total_weight' => number_format(
+                        (float) ($product->stock?->quantity ?? 0) * (
+                            $product->stock_unit === 'package'
+                            ? (float) $product->unit_quantity
+                            : 1
+                        ),
+                        3,
+                        '.',
+                        ''
+                    ),
                     'reserved_quantity' => $product->stock?->reserved_quantity ?? '0.000',
                     'minimum_quantity' => $product->stock?->minimum_quantity ?? '0.000',
                     'available_quantity' => number_format(
@@ -129,7 +235,10 @@ class StockController extends Controller
             ],
             'quantity' => [
                 'required',
-                'integer',
+                $product->stock_unit === 'package'
+                    ? 'integer'
+                    : 'regex:/^\d+(?:\.\d{1,3})?$/',
+                'numeric',
                 'min:0',
                 'max:999999',
             ],
@@ -141,7 +250,7 @@ class StockController extends Controller
         ]);
 
         $type = $validated['type'];
-        $quantity = $validated['quantity'];
+        $quantity = (string) $validated['quantity'];
         $reason = $validated['reason'] ?? null;
 
         if ($type !== 'correction' && (float) $quantity <= 0) {
@@ -193,7 +302,10 @@ class StockController extends Controller
         $validated = $request->validate([
             'minimum_quantity' => [
                 'required',
-                'integer',
+                $product->stock_unit === 'package'
+                    ? 'integer'
+                    : 'regex:/^\d+(?:\.\d{1,3})?$/',
+                'numeric',
                 'min:0',
                 'max:999999',
             ],

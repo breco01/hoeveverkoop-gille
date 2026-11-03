@@ -48,6 +48,7 @@ class StockValidationTest extends TestCase
             'sku' => 'BINTJE-001',
             'unit' => 'kg',
             'unit_quantity' => '1.000',
+            'stock_unit' => 'package',
             'price' => '2.50',
             'sort_order' => 0,
             'is_active' => true,
@@ -78,6 +79,34 @@ class StockValidationTest extends TestCase
 
         $this->assertDatabaseCount('stock_movements', 0);
         $this->assertDatabaseCount('product_stocks', 0);
+    }
+
+    public function test_bulk_products_accept_decimal_stock_quantities(): void
+    {
+        $this->product->update([
+            'name' => 'Bintje Bulk',
+            'stock_unit' => 'kg',
+        ]);
+
+        $this->actingAs($this->admin)
+            ->patch('/admin/stock/' . $this->product->id, [
+                'type' => 'addition',
+                'quantity' => '12.5',
+                'reason' => 'Bulkvoorraad toevoegen',
+            ])
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('product_stocks', [
+            'product_id' => $this->product->id,
+            'quantity' => 12.5,
+        ]);
+
+        $this->assertDatabaseHas('stock_movements', [
+            'product_id' => $this->product->id,
+            'type' => 'addition',
+            'quantity_change' => 12.5,
+        ]);
     }
 
     public function test_adding_zero_stock_is_rejected(): void

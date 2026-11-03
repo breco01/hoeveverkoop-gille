@@ -27,6 +27,7 @@ interface Stock {
     reserved_quantity: string;
     available_quantity: string;
     minimum_quantity: string;
+    total_weight: string;
 }
 
 interface Product {
@@ -34,6 +35,9 @@ interface Product {
     name: string;
     sku: string | null;
     unit: string;
+    unit_quantity: string;
+    stock_unit: "package" | "kg";
+    stock_unit_label: string;
     category: string | null;
     image_url: string | null;
     is_active: boolean;
@@ -309,16 +313,11 @@ export default function StockShow({ product, movements }: Props) {
                             )}
                         </div>
 
-                        <p className="mt-1 text-sm text-muted-foreground">
-                            {product.category ?? "Geen categorie"}
-
-                            {product.sku && (
-                                <>
-                                    {" · "}
-                                    SKU: {product.sku}
-                                </>
-                            )}
-                        </p>
+                        {product.sku && (
+                            <p className="mt-1 text-sm text-muted-foreground">
+                                SKU: {product.sku}
+                            </p>
+                        )}
 
                         <div
                             className={`mt-3 inline-flex items-center gap-2 text-xs font-medium ${status.className}`}
@@ -344,12 +343,14 @@ export default function StockShow({ product, movements }: Props) {
                             {formatQuantity(product.stock.quantity)}
 
                             <span className="ml-2 text-base font-normal text-muted-foreground">
-                                {product.unit}
+                                {product.stock_unit_label}
                             </span>
                         </p>
 
                         <p className="mt-2 text-xs text-muted-foreground">
-                            Totale hoeveelheid in voorraad
+                            {product.stock_unit === "package"
+                                ? `${formatQuantity(product.stock.total_weight)} kg totaalgewicht`
+                                : "Totale hoeveelheid in voorraad"}
                         </p>
                     </div>
 
@@ -366,7 +367,7 @@ export default function StockShow({ product, movements }: Props) {
                             {formatQuantity(product.stock.reserved_quantity)}
 
                             <span className="ml-2 text-base font-normal text-muted-foreground">
-                                {product.unit}
+                                {product.stock_unit_label}
                             </span>
                         </p>
 
@@ -388,7 +389,7 @@ export default function StockShow({ product, movements }: Props) {
                             {formatQuantity(product.stock.available_quantity)}
 
                             <span className="ml-2 text-base font-normal text-muted-foreground">
-                                {product.unit}
+                                {product.stock_unit_label}
                             </span>
                         </p>
 
@@ -484,9 +485,19 @@ export default function StockShow({ product, movements }: Props) {
                                 <div className="relative">
                                     <input
                                         id="stock-quantity"
-                                        type="text"
-                                        inputMode="numeric"
-                                        pattern="[0-9]+"
+                                        type="number"
+                                        inputMode={
+                                            product.stock_unit === "package"
+                                                ? "numeric"
+                                                : "decimal"
+                                        }
+                                        step={
+                                            product.stock_unit === "package"
+                                                ? "1"
+                                                : "0.001"
+                                        }
+                                        min="0"
+                                        max="999999"
                                         required
                                         value={stockForm.data.quantity}
                                         onChange={(event) =>
@@ -500,7 +511,7 @@ export default function StockShow({ product, movements }: Props) {
                                     />
 
                                     <span className="absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground">
-                                        {product.unit}
+                                        {product.stock_unit_label}
                                     </span>
                                 </div>
 
@@ -600,9 +611,19 @@ export default function StockShow({ product, movements }: Props) {
                                 <div className="relative">
                                     <input
                                         id="minimum-quantity"
-                                        type="text"
-                                        inputMode="numeric"
-                                        pattern="[0-9]+"
+                                        type="number"
+                                        inputMode={
+                                            product.stock_unit === "package"
+                                                ? "numeric"
+                                                : "decimal"
+                                        }
+                                        step={
+                                            product.stock_unit === "package"
+                                                ? "1"
+                                                : "0.001"
+                                        }
+                                        min="0"
+                                        max="999999"
                                         required
                                         value={
                                             minimumForm.data.minimum_quantity
@@ -617,7 +638,7 @@ export default function StockShow({ product, movements }: Props) {
                                     />
 
                                     <span className="absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground">
-                                        {product.unit}
+                                        {product.stock_unit_label}
                                     </span>
                                 </div>
 
@@ -776,7 +797,9 @@ export default function StockShow({ product, movements }: Props) {
                                                     </span>
 
                                                     <span className="ml-1 text-muted-foreground">
-                                                        {product.unit}
+                                                        {
+                                                            product.stock_unit_label
+                                                        }
                                                     </span>
 
                                                     {physicalChange === 0 &&
@@ -794,7 +817,9 @@ export default function StockShow({ product, movements }: Props) {
                                                     )}
 
                                                     <span className="ml-1 text-muted-foreground">
-                                                        {product.unit}
+                                                        {
+                                                            product.stock_unit_label
+                                                        }
                                                     </span>
                                                 </td>
 

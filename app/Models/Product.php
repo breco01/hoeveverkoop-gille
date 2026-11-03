@@ -27,6 +27,7 @@ class Product extends Model
         'description',
         'unit',
         'unit_quantity',
+        'stock_unit',
         'price',
         'image_path',
         'sort_order',
@@ -87,6 +88,23 @@ class Product extends Model
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class);
+    }
+
+    /**
+     * Get the human-readable stock unit.
+     *
+     * Packaged products are managed per package.
+     * Bulk products are managed in kilograms.
+     */
+    protected function stockUnitLabel(): Attribute
+    {
+        return Attribute::get(
+            fn(): string => match ($this->stock_unit) {
+                'package' => 'zakken',
+                'kg' => 'kg',
+                default => 'eenheden',
+            }
+        );
     }
 
     /**
