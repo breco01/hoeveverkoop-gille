@@ -1,8 +1,8 @@
-import AppLayout from '@/layouts/app-layout';
-import type { BreadcrumbItem } from '@/types';
-import { Head, Link, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import AppLayout from "@/layouts/app-layout";
+import type { BreadcrumbItem } from "@/types";
+import { Head, Link, router } from "@inertiajs/react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 type ProductCategory = {
     id: number;
@@ -18,6 +18,9 @@ type Product = {
     description: string | null;
     unit: string;
     unit_quantity: string;
+    stock_unit: "package" | "kg";
+    packages_per_crate: number | null;
+    kg_per_crate: string | number | null;
     price: string;
     sort_order: number;
     is_active: boolean;
@@ -50,48 +53,45 @@ type Props = {
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Productbeheer',
-        href: '/admin/products',
+        title: "Productbeheer",
+        href: "/admin/products",
     },
 ];
 
-const priceFormatter = new Intl.NumberFormat('nl-BE', {
-    style: 'currency',
-    currency: 'EUR',
+const priceFormatter = new Intl.NumberFormat("nl-BE", {
+    style: "currency",
+    currency: "EUR",
 });
 
-const quantityFormatter = new Intl.NumberFormat('nl-BE', {
+const quantityFormatter = new Intl.NumberFormat("nl-BE", {
     maximumFractionDigits: 3,
 });
 
 export default function Index({ products, categories, filters }: Props) {
-    const [search, setSearch] = useState(filters.search ?? '');
+    const [search, setSearch] = useState(filters.search ?? "");
     const [category, setCategory] = useState(
-        filters.category ? String(filters.category) : '',
+        filters.category ? String(filters.category) : "",
     );
 
     useEffect(() => {
-        setSearch(filters.search ?? '');
-        setCategory(filters.category ? String(filters.category) : '');
+        setSearch(filters.search ?? "");
+        setCategory(filters.category ? String(filters.category) : "");
     }, [filters.search, filters.category]);
 
-    const applyFilters = (
-        searchValue: string,
-        categoryValue: string,
-    ) => {
+    const applyFilters = (searchValue: string, categoryValue: string) => {
         const params: Record<string, string> = {};
 
         const trimmedSearch = searchValue.trim();
 
-        if (trimmedSearch !== '') {
+        if (trimmedSearch !== "") {
             params.search = trimmedSearch;
         }
 
-        if (categoryValue !== '') {
+        if (categoryValue !== "") {
             params.category = categoryValue;
         }
 
-        router.get('/admin/products', params, {
+        router.get("/admin/products", params, {
             preserveState: true,
             preserveScroll: true,
             replace: true,
@@ -110,10 +110,10 @@ export default function Index({ products, categories, filters }: Props) {
     };
 
     const clearFilters = () => {
-        setSearch('');
-        setCategory('');
+        setSearch("");
+        setCategory("");
 
-        applyFilters('', '');
+        applyFilters("", "");
     };
 
     const hasActiveFilters =
@@ -193,9 +193,7 @@ export default function Index({ products, categories, filters }: Props) {
                                 aria-label="Filter op categorie"
                                 className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-52"
                             >
-                                <option value="">
-                                    Alle categorieën
-                                </option>
+                                <option value="">Alle categorieën</option>
 
                                 {categories.map((item) => (
                                     <option
@@ -203,9 +201,7 @@ export default function Index({ products, categories, filters }: Props) {
                                         value={String(item.id)}
                                     >
                                         {item.name}
-                                        {!item.is_active
-                                            ? ' (inactief)'
-                                            : ''}
+                                        {!item.is_active ? " (inactief)" : ""}
                                     </option>
                                 ))}
                             </select>
@@ -251,7 +247,7 @@ export default function Index({ products, categories, filters }: Props) {
                                     </th>
 
                                     <th className="px-4 py-3 text-right font-medium">
-                                        Prijs
+                                        Verkoopprijs
                                     </th>
 
                                     <th className="px-4 py-3 text-center font-medium">
@@ -301,9 +297,13 @@ export default function Index({ products, categories, filters }: Props) {
                                                     {product.description && (
                                                         <p
                                                             className="mt-1 max-w-xs truncate text-xs text-muted-foreground"
-                                                            title={product.description}
+                                                            title={
+                                                                product.description
+                                                            }
                                                         >
-                                                            {product.description}
+                                                            {
+                                                                product.description
+                                                            }
                                                         </p>
                                                     )}
                                                 </div>
@@ -311,26 +311,67 @@ export default function Index({ products, categories, filters }: Props) {
                                         </td>
 
                                         <td className="px-4 py-3 text-muted-foreground">
-                                            {product.sku ?? '—'}
+                                            {product.sku ?? "—"}
                                         </td>
 
                                         <td className="px-4 py-3">
-                                            {product.category?.name ?? '—'}
+                                            {product.category?.name ?? "—"}
                                         </td>
 
                                         <td className="px-4 py-3">
                                             {quantityFormatter.format(
-                                                Number(
-                                                    product.unit_quantity,
-                                                ),
-                                            )}{' '}
+                                                Number(product.unit_quantity),
+                                            )}{" "}
                                             {product.unit}
                                         </td>
 
-                                        <td className="px-4 py-3 text-right font-medium">
-                                            {priceFormatter.format(
-                                                Number(product.price),
-                                            )}
+                                        <td className="px-4 py-3 text-right">
+                                            {(() => {
+                                                const isPackage =
+                                                    product.stock_unit ===
+                                                    "package";
+
+                                                const crateQuantity = isPackage
+                                                    ? product.packages_per_crate
+                                                    : product.kg_per_crate;
+
+                                                const quantity =
+                                                    Number(crateQuantity);
+
+                                                const hasCrateQuantity =
+                                                    crateQuantity !== null &&
+                                                    crateQuantity !==
+                                                        undefined &&
+                                                    Number.isFinite(quantity) &&
+                                                    quantity > 0;
+
+                                                const cratePrice =
+                                                    Number(product.price) *
+                                                    quantity;
+
+                                                return (
+                                                    <div className="flex flex-col items-end gap-1 whitespace-nowrap">
+                                                        <span className="text-base font-semibold tabular-nums">
+                                                            {priceFormatter.format(
+                                                                Number(
+                                                                    product.price,
+                                                                ),
+                                                            )}
+                                                            <span className="text-sm font-normal text-muted-foreground">
+                                                                {isPackage
+                                                                    ? "/zak"
+                                                                    : "/kg"}
+                                                            </span>
+                                                        </span>
+
+                                                        <span className="text-xs text-muted-foreground">
+                                                            {hasCrateQuantity
+                                                                ? `${priceFormatter.format(cratePrice)} per bak · ${quantityFormatter.format(quantity)} ${isPackage ? "zakken" : "kg"}`
+                                                                : "Bakinhoud niet ingesteld"}
+                                                        </span>
+                                                    </div>
+                                                );
+                                            })()}
                                         </td>
 
                                         <td className="px-4 py-3 text-center">
@@ -341,13 +382,13 @@ export default function Index({ products, categories, filters }: Props) {
                                             <span
                                                 className={
                                                     product.is_active
-                                                        ? 'text-green-600 dark:text-green-400'
-                                                        : 'text-muted-foreground'
+                                                        ? "text-green-600 dark:text-green-400"
+                                                        : "text-muted-foreground"
                                                 }
                                             >
                                                 {product.is_active
-                                                    ? 'Actief'
-                                                    : 'Inactief'}
+                                                    ? "Actief"
+                                                    : "Inactief"}
                                             </span>
                                         </td>
 
@@ -369,14 +410,14 @@ export default function Index({ products, categories, filters }: Props) {
                             <div className="p-10 text-center">
                                 <p className="text-sm font-medium">
                                     {hasActiveFilters
-                                        ? 'Geen producten gevonden'
-                                        : 'Nog geen producten'}
+                                        ? "Geen producten gevonden"
+                                        : "Nog geen producten"}
                                 </p>
 
                                 <p className="mt-1 text-sm text-muted-foreground">
                                     {hasActiveFilters
-                                        ? 'Probeer andere zoekcriteria of wis de filters.'
-                                        : 'Voeg je eerste product toe om van start te gaan.'}
+                                        ? "Probeer andere zoekcriteria of wis de filters."
+                                        : "Voeg je eerste product toe om van start te gaan."}
                                 </p>
 
                                 {hasActiveFilters ? (
@@ -404,7 +445,7 @@ export default function Index({ products, categories, filters }: Props) {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-sm text-muted-foreground">
                         {products.total === 0
-                            ? 'Geen producten gevonden'
+                            ? "Geen producten gevonden"
                             : `${products.from}–${products.to} van ${products.total} producten`}
                     </p>
 
@@ -425,7 +466,7 @@ export default function Index({ products, categories, filters }: Props) {
                             )}
 
                             <span className="text-sm text-muted-foreground">
-                                Pagina {products.current_page} van{' '}
+                                Pagina {products.current_page} van{" "}
                                 {products.last_page}
                             </span>
 

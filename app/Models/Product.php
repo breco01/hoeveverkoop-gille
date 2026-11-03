@@ -32,6 +32,8 @@ class Product extends Model
         'image_path',
         'sort_order',
         'is_active',
+        'packages_per_crate',
+        'kg_per_crate',
     ];
 
     /**
@@ -56,6 +58,8 @@ class Product extends Model
             'price' => 'decimal:2',
             'sort_order' => 'integer',
             'is_active' => 'boolean',
+            'packages_per_crate' => 'integer',
+            'kg_per_crate' => 'decimal:3',
         ];
     }
 

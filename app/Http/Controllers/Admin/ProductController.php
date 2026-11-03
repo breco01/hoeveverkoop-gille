@@ -31,7 +31,7 @@ class ProductController extends Controller
             })
             ->when(
                 filter_var($categoryId, FILTER_VALIDATE_INT) !== false
-                && (int) $categoryId > 0,
+                    && (int) $categoryId > 0,
                 fn($query) => $query->where(
                     'product_category_id',
                     (int) $categoryId
@@ -70,10 +70,11 @@ class ProductController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $validated = $request->validate(
-            $this->productRules()
+        $validated = $this->normalizePackaging(
+            $request->validate($this->productRules())
         );
 
+        // Genereer een unieke URL-vriendelijke productnaam.
         $validated['slug'] = $this->generateUniqueSlug(
             $validated['name']
         );
@@ -110,7 +111,7 @@ class ProductController extends Controller
         return Inertia::render('admin/products/edit', [
             'product' => $product,
             'image_url' => $product->image_path
-                ? Storage::disk('public')->url($product->image_path)
+                ? asset('storage/' . $product->image_path)
                 : null,
             'categories' => ProductCategory::query()
                 ->where(function ($query) use ($product) {
@@ -127,8 +128,9 @@ class ProductController extends Controller
         Request $request,
         Product $product
     ): RedirectResponse {
-        $validated = $request->validate(
-            $this->productRules($product->id)
+        $validated = $this->normalizePackaging(
+            $request->validate($this->productRules($product->id)),
+            $product
         );
 
         if ($product->name !== $validated['name']) {
@@ -222,8 +224,27 @@ class ProductController extends Controller
                 'string',
                 'max:50',
             ],
+            'stock_unit' => [
+                'required',
+                Rule::in(['package', 'kg']),
+            ],
             'unit_quantity' => [
                 'required',
+                'numeric',
+                'gt:0',
+                'decimal:0,3',
+                'max:9999999.999',
+            ],
+            'packages_per_crate' => [
+                'nullable',
+                'required_if:stock_unit,package',
+                'integer',
+                'min:1',
+                'max:1000',
+            ],
+            'kg_per_crate' => [
+                'nullable',
+                'required_if:stock_unit,kg',
                 'numeric',
                 'gt:0',
                 'decimal:0,3',
@@ -262,6 +283,27 @@ class ProductController extends Controller
         ];
     }
 
+    /**
+     * Normaliseert de verpakkingsgegevens van een product.
+     *
+     * Geert bepaalt zelf hoeveel zakken of kilogram
+     * er in één bak zitten.
+     */
+    private function normalizePackaging(
+        array $validated,
+        ?Product $product = null
+    ): array {
+        if ($validated['stock_unit'] === 'package') {
+            $validated['kg_per_crate'] = null;
+        }
+
+        if ($validated['stock_unit'] === 'kg') {
+            $validated['packages_per_crate'] = null;
+        }
+
+        return $validated;
+    }
+
     private function generateUniqueSlug(
         string $name,
         ?int $ignoreProductId = null
@@ -277,12 +319,12 @@ class ProductController extends Controller
 
         while (
             Product::query()
-                ->where('slug', $slug)
-                ->when(
-                    $ignoreProductId !== null,
-                    fn($query) => $query->whereKeyNot($ignoreProductId)
-                )
-                ->exists()
+            ->where('slug', $slug)
+            ->when(
+                $ignoreProductId !== null,
+                fn($query) => $query->whereKeyNot($ignoreProductId)
+            )
+            ->exists()
         ) {
             $slug = "{$baseSlug}-{$counter}";
             $counter++;
