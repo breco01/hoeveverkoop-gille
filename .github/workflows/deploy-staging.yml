@@ -1,0 +1,46 @@
+
+name: Deploy Staging
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Test Combell SSH Connection
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Configure SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.COMBELL_SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+
+          ssh-keyscan -t ed25519 "$SSH_HOST" > ~/.ssh/known_hosts 2>/dev/null
+
+          FINGERPRINT=$(ssh-keygen -lf ~/.ssh/known_hosts -E sha256 | awk '{print $2}')
+          EXPECTED="SHA256:n2nr7RXIEyct9vqtOuNQc2KrVmZhQ4VyHgrO7ETHCHY"
+
+          if [ "$FINGERPRINT" != "$EXPECTED" ]; then
+            echo "SSH host fingerprint mismatch"
+            exit 1
+          fi
+
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Test SSH connection
+        env:
+          SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+          SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+          DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+        run: |
+          ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+            "cd '$DEPLOY_PATH' && git status -sb"
