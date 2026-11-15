@@ -108,11 +108,42 @@ jobs:
                   SSH_USER: ${{ vars.COMBELL_SSH_USER }}
                   DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
               run: |
+                  set -euo pipefail
+
                   tar -czf - -C public build | \
                     ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
                       "cd '$DEPLOY_PATH/public' && tar -xzf -"
 
-            # 12. Laravel afronden
+            # 12. Stagingdatabase back-uppen en migreren
+            - name: Backup database and run migrations
+              env:
+                  SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
+                  SSH_USER: ${{ vars.COMBELL_SSH_USER }}
+                  DEPLOY_PATH: ${{ vars.COMBELL_DEPLOY_PATH }}
+              run: |
+                  ssh -o BatchMode=yes "$SSH_USER@$SSH_HOST" \
+                    "cd '$DEPLOY_PATH' && bash -se" <<'REMOTE'
+                  set -euo pipefail
+
+                  echo "Checking staging database..."
+                  test -f database/database.sqlite
+
+                  echo "Creating database backup..."
+                  mkdir -p storage/app/backups
+
+                  BACKUP="storage/app/backups/database-$(date -u +%Y%m%d-%H%M%S).sqlite"
+
+                  php -r '$db = new PDO("sqlite:database/database.sqlite"); $db->exec("VACUUM INTO " . $db->quote($argv[1]));' "$BACKUP"
+
+                  echo "Backup created: $BACKUP"
+
+                  echo "Running Laravel migrations..."
+                  php artisan migrate --force
+
+                  echo "Database migrations completed successfully"
+                  REMOTE
+
+            # 13. Laravel afronden
             - name: Finalize Laravel deployment
               env:
                   SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
@@ -124,7 +155,7 @@ jobs:
                      php artisan package:discover --ansi && \
                      php artisan optimize:clear"
 
-            # 13. Deployment controleren
+            # 14. Deployment controleren
             - name: Verify deployment
               env:
                   SSH_HOST: ${{ vars.COMBELL_SSH_HOST }}
