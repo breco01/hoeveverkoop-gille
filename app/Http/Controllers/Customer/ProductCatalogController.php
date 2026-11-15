@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Customer;
 
 use App\Http\Controllers\Controller;
 use App\Models\Product;
+use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -15,7 +16,7 @@ class ProductCatalogController extends Controller
      * Only active products with valid pricing and
      * configured crate quantities are included.
      */
-    public function index(): Response
+    public function index(Request $request): Response
     {
         $products = Product::query()
             ->orderable()
@@ -42,8 +43,31 @@ class ProductCatalogController extends Controller
                 'image_path',
             ]);
 
+        // Lees het winkelmandje uit de huidige sessie.
+        $cart = $request->session()->get('customer_cart', []);
+
+        $cartCrates = 0;
+
+        if (is_array($cart)) {
+            foreach ($cart as $productId => $quantity) {
+                // Tel alleen geldige product-ID's en aantallen mee.
+                if (
+                    ! ctype_digit((string) $productId) ||
+                    (int) $productId < 1 ||
+                    filter_var($quantity, FILTER_VALIDATE_INT) === false ||
+                    (int) $quantity < 1 ||
+                    (int) $quantity > 999
+                ) {
+                    continue;
+                }
+
+                $cartCrates += (int) $quantity;
+            }
+        }
+
         return Inertia::render('customer/products/index', [
             'products' => $products,
+            'cartCrates' => $cartCrates,
         ]);
     }
 }
