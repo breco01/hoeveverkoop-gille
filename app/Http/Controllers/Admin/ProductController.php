@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
+use App\Models\CrateType;
 use App\Models\Product;
 use App\Models\ProductCategory;
 use Illuminate\Http\RedirectResponse;
@@ -21,7 +22,7 @@ class ProductController extends Controller
         $categoryId = $request->query('category');
 
         $products = Product::query()
-            ->with('category:id,name')
+            ->with(['category:id,name', 'crateType:id,name,deposit_cents'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($query) use ($search) {
                     $query->where('name', 'like', "%{$search}%")
@@ -65,6 +66,11 @@ class ProductController extends Controller
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get(['id', 'name']),
+
+            'crateTypes' => CrateType::query()
+                ->where('is_active', true)
+                ->orderBy('name')
+                ->get(['id', 'name', 'deposit_cents']),
         ]);
     }
 
@@ -110,9 +116,11 @@ class ProductController extends Controller
     {
         return Inertia::render('admin/products/edit', [
             'product' => $product,
+
             'image_url' => $product->image_path
                 ? asset('storage/' . $product->image_path)
                 : null,
+
             'categories' => ProductCategory::query()
                 ->where(function ($query) use ($product) {
                     $query->where('is_active', true)
@@ -121,6 +129,17 @@ class ProductController extends Controller
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get(['id', 'name']),
+
+            'crateTypes' => CrateType::query()
+                ->where(function ($query) use ($product) {
+                    $query->where('is_active', true);
+
+                    if ($product->crate_type_id !== null) {
+                        $query->orWhereKey($product->crate_type_id);
+                    }
+                })
+                ->orderBy('name')
+                ->get(['id', 'name', 'deposit_cents', 'is_active']),
         ]);
     }
 
@@ -203,31 +222,44 @@ class ProductController extends Controller
                         }
                     }),
             ],
+
+            'crate_type_id' => [
+                'required',
+                'integer',
+                Rule::exists('crate_types', 'id')
+                    ->where('is_active', true),
+            ],
+
             'name' => [
                 'required',
                 'string',
                 'max:255',
             ],
+
             'sku' => [
                 'nullable',
                 'string',
                 'max:100',
                 Rule::unique('products', 'sku')->ignore($productId),
             ],
+
             'description' => [
                 'nullable',
                 'string',
                 'max:5000',
             ],
+
             'unit' => [
                 'required',
                 'string',
                 'max:50',
             ],
+
             'stock_unit' => [
                 'required',
                 Rule::in(['package', 'kg']),
             ],
+
             'unit_quantity' => [
                 'required',
                 'numeric',
@@ -235,6 +267,7 @@ class ProductController extends Controller
                 'decimal:0,3',
                 'max:9999999.999',
             ],
+
             'packages_per_crate' => [
                 'nullable',
                 'required_if:stock_unit,package',
@@ -242,6 +275,7 @@ class ProductController extends Controller
                 'min:1',
                 'max:1000',
             ],
+
             'kg_per_crate' => [
                 'nullable',
                 'required_if:stock_unit,kg',
@@ -250,6 +284,7 @@ class ProductController extends Controller
                 'decimal:0,3',
                 'max:9999999.999',
             ],
+
             'price' => [
                 'required',
                 'numeric',
@@ -257,17 +292,19 @@ class ProductController extends Controller
                 'decimal:0,2',
                 'max:99999999.99',
             ],
+
             'sort_order' => [
                 'required',
                 'integer',
                 'min:0',
             ],
+
             'is_active' => [
                 'required',
                 'boolean',
             ],
 
-            // Productafbeelding
+            // Productafbeelding.
             'image' => [
                 'nullable',
                 'image',

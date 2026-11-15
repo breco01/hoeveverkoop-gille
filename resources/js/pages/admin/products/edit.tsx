@@ -12,6 +12,7 @@ type ProductCategory = {
 type Product = {
     id: number;
     product_category_id: number;
+    crate_type_id: number | null;
     name: string;
     slug: string;
     sku: string | null;
@@ -27,9 +28,17 @@ type Product = {
     image_url: string | null;
 };
 
+type CrateType = {
+    id: number;
+    name: string;
+    deposit_cents: number;
+    is_active?: boolean;
+};
+
 type Props = {
     product: Product;
     categories: ProductCategory[];
+    crateTypes: CrateType[];
 };
 
 const units = [
@@ -42,7 +51,11 @@ const units = [
     { value: "bak", label: "Bak" },
 ];
 
-export default function ProductEdit({ product, categories }: Props) {
+export default function ProductEdit({
+    product,
+    categories,
+    crateTypes,
+}: Props) {
     const breadcrumbs: BreadcrumbItem[] = [
         {
             title: "Productbeheer",
@@ -56,11 +69,14 @@ export default function ProductEdit({ product, categories }: Props) {
 
     const { data, setData, post, errors, processing, isDirty } = useForm({
         product_category_id: String(product.product_category_id),
+        crate_type_id:
+            product.crate_type_id !== null ? String(product.crate_type_id) : "",
         name: product.name,
         sku: product.sku ?? "",
         description: product.description ?? "",
-        unit: product.unit,
-        unit_quantity: String(product.unit_quantity),
+        unit: product.stock_unit === "kg" ? "kg" : product.unit,
+        unit_quantity:
+            product.stock_unit === "kg" ? "1" : String(product.unit_quantity),
         stock_unit: product.stock_unit,
         packages_per_crate:
             product.packages_per_crate !== null
@@ -75,6 +91,32 @@ export default function ProductEdit({ product, categories }: Props) {
         remove_image: false,
         _method: "put",
     });
+
+    const selectedCrateType = crateTypes.find(
+        (crateType) => String(crateType.id) === data.crate_type_id,
+    );
+    const crateQuantity = Number(
+        data.stock_unit === "package"
+            ? data.packages_per_crate
+            : data.kg_per_crate,
+    );
+    const unitPrice = Number(data.price);
+    const hasValidPrice =
+        data.price.trim() !== "" &&
+        Number.isFinite(unitPrice) &&
+        unitPrice >= 0;
+    const hasValidQuantity =
+        Number.isFinite(crateQuantity) && crateQuantity > 0;
+    const productTotalCents =
+        hasValidPrice && hasValidQuantity
+            ? Math.round(unitPrice * crateQuantity * 100)
+            : null;
+    const depositCents = selectedCrateType?.deposit_cents ?? null;
+    const formatEuro = (cents: number) =>
+        (cents / 100).toLocaleString("nl-BE", {
+            style: "currency",
+            currency: "EUR",
+        });
 
     const [imagePreview, setImagePreview] = useState<string | null>(null);
     const [imageError, setImageError] = useState<string | null>(null);
@@ -417,36 +459,43 @@ export default function ProductEdit({ product, categories }: Props) {
                     </section>
 
                     {/* Verkoopeenheid en prijs */}
-                    <section className="space-y-4 rounded-xl border bg-card p-5">
+                    <section className="space-y-5 rounded-xl border bg-card p-5">
                         <h2 className="text-lg font-semibold">
                             Verkoopeenheid en prijs
                         </h2>
 
-                        <div className="grid gap-4 md:grid-cols-2">
-                            {/* Productsoort */}
-                            <div className="space-y-2 md:col-span-2">
+                        <div className="space-y-4">
+                            <h3 className="text-sm font-semibold">
+                                Product en verpakking
+                            </h3>
+                            <div className="space-y-2">
                                 <label
                                     htmlFor="stock_unit"
                                     className="block text-sm font-medium"
                                 >
-                                    Productsoort
-                                    <span className="ml-1 text-destructive">
-                                        *
-                                    </span>
+                                    Productsoort{" "}
+                                    <span className="text-destructive">*</span>
                                 </label>
-
                                 <select
                                     id="stock_unit"
                                     name="stock_unit"
                                     value={data.stock_unit}
-                                    onChange={(event) =>
-                                        setData(
-                                            "stock_unit",
-                                            event.target.value as
+                                    onChange={(event) => {
+                                        const stockUnit = event.target.value;
+                                        setData((previous) => ({
+                                            ...previous,
+                                            stock_unit: stockUnit as
                                                 | "package"
                                                 | "kg",
-                                        )
-                                    }
+                                            ...(stockUnit === "kg"
+                                                ? {
+                                                      unit: "kg",
+                                                      unit_quantity: "1",
+                                                      packages_per_crate: "",
+                                                  }
+                                                : { kg_per_crate: "" }),
+                                        }));
+                                    }}
                                     required
                                     aria-invalid={Boolean(errors.stock_unit)}
                                     className="w-full rounded-md border bg-background px-3 py-2 text-sm"
@@ -458,7 +507,6 @@ export default function ProductEdit({ product, categories }: Props) {
                                         Bulkproduct (per kilogram)
                                     </option>
                                 </select>
-
                                 {errors.stock_unit && (
                                     <p className="text-sm text-destructive">
                                         {errors.stock_unit}
@@ -466,279 +514,347 @@ export default function ProductEdit({ product, categories }: Props) {
                                 )}
                             </div>
 
-                            {/* Eenheid */}
-                            <div className="space-y-2">
-                                <label
-                                    htmlFor="unit"
-                                    className="block text-sm font-medium"
-                                >
-                                    Eenheid
-                                    <span className="ml-1 text-destructive">
-                                        *
-                                    </span>
-                                </label>
-
-                                <select
-                                    id="unit"
-                                    name="unit"
-                                    value={data.unit}
-                                    onChange={(event) =>
-                                        setData("unit", event.target.value)
-                                    }
-                                    required
-                                    aria-invalid={Boolean(errors.unit)}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                >
-                                    {!units.some(
-                                        (unit) => unit.value === data.unit,
-                                    ) && (
-                                        <option value={data.unit}>
-                                            {data.unit}
-                                        </option>
-                                    )}
-
-                                    {units.map((unit) => (
-                                        <option
-                                            key={unit.value}
-                                            value={unit.value}
-                                        >
-                                            {unit.label}
-                                        </option>
-                                    ))}
-                                </select>
-
-                                {errors.unit && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.unit}
-                                    </p>
-                                )}
-                            </div>
-
-                            {/* Hoeveelheid */}
-                            <div className="space-y-2">
-                                <label
-                                    htmlFor="unit_quantity"
-                                    className="block text-sm font-medium"
-                                >
-                                    Hoeveelheid per eenheid
-                                    <span className="ml-1 text-destructive">
-                                        *
-                                    </span>
-                                </label>
-
-                                <input
-                                    id="unit_quantity"
-                                    name="unit_quantity"
-                                    type="number"
-                                    min="0.001"
-                                    max="9999999.999"
-                                    step="0.001"
-                                    value={data.unit_quantity}
-                                    onChange={(event) =>
-                                        setData(
-                                            "unit_quantity",
-                                            event.target.value,
-                                        )
-                                    }
-                                    required
-                                    aria-invalid={Boolean(errors.unit_quantity)}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                />
-
-                                {errors.unit_quantity && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.unit_quantity}
-                                    </p>
-                                )}
-                            </div>
-
-                            {/* Aantal zakken per bak */}
-                            {data.stock_unit === "package" && (
-                                <div className="space-y-2">
-                                    <label
-                                        htmlFor="packages_per_crate"
-                                        className="block text-sm font-medium"
-                                    >
-                                        Aantal zakken per bak
-                                    </label>
-
-                                    <input
-                                        id="packages_per_crate"
-                                        name="packages_per_crate"
-                                        type="number"
-                                        min="1"
-                                        max="1000"
-                                        step="1"
-                                        value={data.packages_per_crate}
-                                        onChange={(event) =>
-                                            setData(
-                                                "packages_per_crate",
-                                                event.target.value,
-                                            )
-                                        }
-                                        placeholder="Bijvoorbeeld: 4"
-                                        required
-                                        aria-invalid={Boolean(
-                                            errors.packages_per_crate,
-                                        )}
-                                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                    />
-
-                                    {errors.packages_per_crate && (
-                                        <p className="text-sm text-destructive">
-                                            {errors.packages_per_crate}
-                                        </p>
-                                    )}
-
-                                    <p className="text-xs text-muted-foreground">
-                                        Bijvoorbeeld 4 zakken van 5 kg of 6
-                                        zakken van 2,5 kg.
-                                    </p>
-                                </div>
-                            )}
-
-                            {/* Aantal kilogram per bak */}
-                            {data.stock_unit === "kg" && (
-                                <div className="space-y-2">
-                                    <label
-                                        htmlFor="kg_per_crate"
-                                        className="block text-sm font-medium"
-                                    >
-                                        Aantal kilogram per bak
-                                        <span className="ml-1 text-destructive">
-                                            *
-                                        </span>
-                                    </label>
-
-                                    <input
-                                        id="kg_per_crate"
-                                        name="kg_per_crate"
-                                        type="number"
-                                        min="0.001"
-                                        max="9999999.999"
-                                        step="0.001"
-                                        value={data.kg_per_crate}
-                                        onChange={(event) =>
-                                            setData(
-                                                "kg_per_crate",
-                                                event.target.value,
-                                            )
-                                        }
-                                        placeholder="Bijvoorbeeld: 25"
-                                        required
-                                        aria-invalid={Boolean(
-                                            errors.kg_per_crate,
-                                        )}
-                                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                    />
-
-                                    {errors.kg_per_crate && (
-                                        <p className="text-sm text-destructive">
-                                            {errors.kg_per_crate}
-                                        </p>
-                                    )}
-
-                                    <p className="text-xs text-muted-foreground">
-                                        Bepaal zelf hoeveel kilogram bulkproduct
-                                        er in één bak zit.
-                                    </p>
-                                </div>
-                            )}
-
-                            {/* Verkoopprijs */}
-                            <div className="space-y-2">
-                                <label
-                                    htmlFor="price"
-                                    className="block text-sm font-medium"
-                                >
-                                    Verkoopprijs (€)
-                                    <span className="ml-1 text-destructive">
-                                        *
-                                    </span>
-                                </label>
-
-                                <input
-                                    id="price"
-                                    name="price"
-                                    type="number"
-                                    min="0"
-                                    max="99999999.99"
-                                    step="0.01"
-                                    value={data.price}
-                                    onChange={(event) =>
-                                        setData("price", event.target.value)
-                                    }
-                                    required
-                                    aria-invalid={Boolean(errors.price)}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                />
-
-                                {errors.price && (
-                                    <p className="text-sm text-destructive">
-                                        {errors.price}
-                                    </p>
-                                )}
-
-                                <p className="text-xs text-muted-foreground">
-                                    {data.stock_unit === "package"
-                                        ? "De verkoopprijs per individuele zak."
-                                        : "De verkoopprijs per kilogram."}
-                                </p>
-                            </div>
-
-                            {/* Berekende bakprijs */}
-                            {data.price !== "" &&
-                                Number(
-                                    data.stock_unit === "package"
-                                        ? data.packages_per_crate
-                                        : data.kg_per_crate,
-                                ) > 0 && (
-                                    <div className="rounded-lg border bg-muted/30 p-4 md:col-span-2">
-                                        <p className="text-sm text-muted-foreground">
-                                            Berekende verkoopprijs per bak
-                                        </p>
-
-                                        <p className="mt-1 text-2xl font-semibold">
-                                            {(
-                                                Math.round(
-                                                    Number(data.price) *
-                                                        Number(
-                                                            data.stock_unit ===
-                                                                "package"
-                                                                ? data.packages_per_crate
-                                                                : data.kg_per_crate,
-                                                        ) *
-                                                        100,
-                                                ) / 100
-                                            ).toLocaleString("nl-BE", {
-                                                style: "currency",
-                                                currency: "EUR",
-                                            })}
-                                        </p>
-
-                                        <p className="mt-1 text-xs text-muted-foreground">
-                                            {data.stock_unit === "package"
-                                                ? `${data.packages_per_crate} zakken`
-                                                : `${data.kg_per_crate} kg`}
-                                            {" × "}
-                                            {Number(data.price).toLocaleString(
-                                                "nl-BE",
-                                                {
-                                                    style: "currency",
-                                                    currency: "EUR",
-                                                },
+                            <div className="grid gap-4 md:grid-cols-2">
+                                {data.stock_unit === "package" && (
+                                    <>
+                                        <div className="space-y-2">
+                                            <label
+                                                htmlFor="unit"
+                                                className="block text-sm font-medium"
+                                            >
+                                                Eenheid{" "}
+                                                <span className="text-destructive">
+                                                    *
+                                                </span>
+                                            </label>
+                                            <select
+                                                id="unit"
+                                                name="unit"
+                                                value={data.unit}
+                                                onChange={(event) =>
+                                                    setData(
+                                                        "unit",
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                required
+                                                aria-invalid={Boolean(
+                                                    errors.unit,
+                                                )}
+                                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                            >
+                                                {!units.some(
+                                                    (unit) =>
+                                                        unit.value ===
+                                                        data.unit,
+                                                ) && (
+                                                    <option value={data.unit}>
+                                                        {data.unit}
+                                                    </option>
+                                                )}
+                                                {units.map((unit) => (
+                                                    <option
+                                                        key={unit.value}
+                                                        value={unit.value}
+                                                    >
+                                                        {unit.label}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                            {errors.unit && (
+                                                <p className="text-sm text-destructive">
+                                                    {errors.unit}
+                                                </p>
                                             )}
-                                            {data.stock_unit === "package"
-                                                ? " per zak"
-                                                : " per kg"}
-                                        </p>
+                                        </div>
 
-                                        <p className="mt-2 text-xs text-muted-foreground">
-                                            Exclusief terugbetaalbare
-                                            bakwaarborg.
+                                        <div className="space-y-2">
+                                            <label
+                                                htmlFor="unit_quantity"
+                                                className="block text-sm font-medium"
+                                            >
+                                                Hoeveelheid per eenheid{" "}
+                                                <span className="text-destructive">
+                                                    *
+                                                </span>
+                                            </label>
+                                            <input
+                                                id="unit_quantity"
+                                                name="unit_quantity"
+                                                type="number"
+                                                min="0.001"
+                                                max="9999999.999"
+                                                step="0.001"
+                                                value={data.unit_quantity}
+                                                onChange={(event) =>
+                                                    setData(
+                                                        "unit_quantity",
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                required
+                                                aria-invalid={Boolean(
+                                                    errors.unit_quantity,
+                                                )}
+                                                className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                            />
+                                            {errors.unit_quantity && (
+                                                <p className="text-sm text-destructive">
+                                                    {errors.unit_quantity}
+                                                </p>
+                                            )}
+                                            <p className="text-xs text-muted-foreground">
+                                                Bijvoorbeeld 10 voor een zak van
+                                                10 kg.
+                                            </p>
+                                        </div>
+                                    </>
+                                )}
+
+                                {data.stock_unit === "package" ? (
+                                    <div className="space-y-2">
+                                        <label
+                                            htmlFor="packages_per_crate"
+                                            className="block text-sm font-medium"
+                                        >
+                                            Zakken per bak{" "}
+                                            <span className="text-destructive">
+                                                *
+                                            </span>
+                                        </label>
+                                        <input
+                                            id="packages_per_crate"
+                                            name="packages_per_crate"
+                                            type="number"
+                                            min="1"
+                                            max="1000"
+                                            step="1"
+                                            value={data.packages_per_crate}
+                                            onChange={(event) =>
+                                                setData(
+                                                    "packages_per_crate",
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="Bijvoorbeeld: 4"
+                                            required
+                                            aria-invalid={Boolean(
+                                                errors.packages_per_crate,
+                                            )}
+                                            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                        />
+                                        {errors.packages_per_crate && (
+                                            <p className="text-sm text-destructive">
+                                                {errors.packages_per_crate}
+                                            </p>
+                                        )}
+                                        <p className="text-xs text-muted-foreground">
+                                            Aantal volledige zakken in één bak.
+                                        </p>
+                                    </div>
+                                ) : (
+                                    <div className="space-y-2">
+                                        <label
+                                            htmlFor="kg_per_crate"
+                                            className="block text-sm font-medium"
+                                        >
+                                            Kilogram per bak{" "}
+                                            <span className="text-destructive">
+                                                *
+                                            </span>
+                                        </label>
+                                        <input
+                                            id="kg_per_crate"
+                                            name="kg_per_crate"
+                                            type="number"
+                                            min="0.001"
+                                            max="9999999.999"
+                                            step="0.001"
+                                            value={data.kg_per_crate}
+                                            onChange={(event) =>
+                                                setData(
+                                                    "kg_per_crate",
+                                                    event.target.value,
+                                                )
+                                            }
+                                            placeholder="Bijvoorbeeld: 25"
+                                            required
+                                            aria-invalid={Boolean(
+                                                errors.kg_per_crate,
+                                            )}
+                                            className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                        />
+                                        {errors.kg_per_crate && (
+                                            <p className="text-sm text-destructive">
+                                                {errors.kg_per_crate}
+                                            </p>
+                                        )}
+                                        <p className="text-xs text-muted-foreground">
+                                            Aantal kilogram bulkproduct in één
+                                            bak.
                                         </p>
                                     </div>
                                 )}
+
+                                <div className="space-y-2">
+                                    <label
+                                        htmlFor="crate_type_id"
+                                        className="block text-sm font-medium"
+                                    >
+                                        Leeggoedtype{" "}
+                                        <span className="text-destructive">
+                                            *
+                                        </span>
+                                    </label>
+                                    <select
+                                        id="crate_type_id"
+                                        name="crate_type_id"
+                                        value={data.crate_type_id}
+                                        onChange={(event) =>
+                                            setData(
+                                                "crate_type_id",
+                                                event.target.value,
+                                            )
+                                        }
+                                        required
+                                        aria-invalid={Boolean(
+                                            errors.crate_type_id,
+                                        )}
+                                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                    >
+                                        <option value="">
+                                            Selecteer een leeggoedtype
+                                        </option>
+                                        {crateTypes.map((crateType) => (
+                                            <option
+                                                key={crateType.id}
+                                                value={String(crateType.id)}
+                                            >
+                                                {crateType.name} —{" "}
+                                                {formatEuro(
+                                                    crateType.deposit_cents,
+                                                )}{" "}
+                                                waarborg
+                                            </option>
+                                        ))}
+                                    </select>
+                                    {errors.crate_type_id && (
+                                        <p className="text-sm text-destructive">
+                                            {errors.crate_type_id}
+                                        </p>
+                                    )}
+                                    <p className="text-xs text-muted-foreground">
+                                        De waarborg wordt apart aangerekend per
+                                        bak.
+                                    </p>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div className="space-y-4 border-t pt-5">
+                            <h3 className="text-sm font-semibold">
+                                Prijsberekening
+                            </h3>
+                            <div className="grid gap-4 md:grid-cols-2">
+                                <div className="space-y-2">
+                                    <label
+                                        htmlFor="price"
+                                        className="block text-sm font-medium"
+                                    >
+                                        {data.stock_unit === "package"
+                                            ? "Verkoopprijs per zak (€)"
+                                            : "Verkoopprijs per kg (€)"}{" "}
+                                        <span className="text-destructive">
+                                            *
+                                        </span>
+                                    </label>
+                                    <input
+                                        id="price"
+                                        name="price"
+                                        type="number"
+                                        min="0"
+                                        max="99999999.99"
+                                        step="0.01"
+                                        value={data.price}
+                                        onChange={(event) =>
+                                            setData("price", event.target.value)
+                                        }
+                                        placeholder="0.00"
+                                        required
+                                        aria-invalid={Boolean(errors.price)}
+                                        className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                    />
+                                    {errors.price && (
+                                        <p className="text-sm text-destructive">
+                                            {errors.price}
+                                        </p>
+                                    )}
+                                </div>
+                                <div className="space-y-2">
+                                    <label className="block text-sm font-medium">
+                                        Waarborg per bak
+                                    </label>
+                                    <div className="flex min-h-10 items-center rounded-md border bg-muted/30 px-3 py-2 text-sm tabular-nums">
+                                        {depositCents !== null
+                                            ? formatEuro(depositCents)
+                                            : "Kies eerst een leeggoedtype"}
+                                    </div>
+                                    <p className="text-xs text-muted-foreground">
+                                        Automatisch bepaald door het
+                                        leeggoedtype.
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div
+                                className="space-y-3 rounded-lg border bg-muted/30 p-4"
+                                aria-live="polite"
+                            >
+                                <p className="text-sm font-medium">
+                                    Prijsvoorbeeld per volledige bak
+                                </p>
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                    <span className="text-muted-foreground">
+                                        {hasValidQuantity
+                                            ? `${data.stock_unit === "package" ? `${data.packages_per_crate} zakken` : `${data.kg_per_crate} kg`} × ${hasValidPrice ? formatEuro(Math.round(unitPrice * 100)) : "—"}`
+                                            : "Productprijs per bak"}
+                                    </span>
+                                    <span className="font-medium tabular-nums">
+                                        {productTotalCents !== null
+                                            ? formatEuro(productTotalCents)
+                                            : "—"}
+                                    </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 text-sm">
+                                    <span className="text-muted-foreground">
+                                        Terugbetaalbare waarborg
+                                    </span>
+                                    <span className="font-medium tabular-nums">
+                                        {depositCents !== null
+                                            ? formatEuro(depositCents)
+                                            : "—"}
+                                    </span>
+                                </div>
+                                <div className="flex items-center justify-between gap-4 border-t pt-3">
+                                    <span className="text-sm font-semibold">
+                                        Totaal inclusief waarborg
+                                    </span>
+                                    <span className="text-xl font-semibold tabular-nums">
+                                        {productTotalCents !== null &&
+                                        depositCents !== null
+                                            ? formatEuro(
+                                                  productTotalCents +
+                                                      depositCents,
+                                              )
+                                            : "—"}
+                                    </span>
+                                </div>
+                                <p className="text-xs text-muted-foreground">
+                                    De waarborg wordt afzonderlijk vermeld en is
+                                    terugbetaalbaar bij inlevering van het
+                                    leeggoed.
+                                </p>
+                            </div>
                         </div>
                     </section>
 

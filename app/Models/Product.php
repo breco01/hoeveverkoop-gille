@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -34,6 +35,7 @@ class Product extends Model
         'is_active',
         'packages_per_crate',
         'kg_per_crate',
+        'crate_type_id',
     ];
 
     /**
@@ -54,6 +56,7 @@ class Product extends Model
     {
         return [
             'product_category_id' => 'integer',
+            'crate_type_id' => 'integer',
             'unit_quantity' => 'decimal:3',
             'price' => 'decimal:2',
             'sort_order' => 'integer',
@@ -75,6 +78,20 @@ class Product extends Model
     }
 
     /**
+     * The crate type used to deliver this product.
+     *
+     * Each product has one crate type.
+     * The crate type determines the deposit per crate.
+     */
+    public function crateType(): BelongsTo
+    {
+        return $this->belongsTo(
+            CrateType::class,
+            'crate_type_id'
+        );
+    }
+
+    /**
      * The current stock record for this product.
      *
      * Each product can have a maximum of one stock record.
@@ -92,6 +109,72 @@ class Product extends Model
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class);
+    }
+
+    /**
+     * Determine whether this product can be ordered.
+     *
+     * A product must:
+     * - Be active.
+     * - Belong to an active category.
+     * - Have a positive price.
+     * - Have a valid crate quantity.
+     * - Have an active crate type.
+     */
+    public function isOrderable(): bool
+    {
+        if (! $this->is_active || (float) $this->price <= 0) {
+            return false;
+        }
+
+        if (! $this->category?->is_active) {
+            return false;
+        }
+
+        if (! $this->crateType?->is_active) {
+            return false;
+        }
+
+        return match ($this->stock_unit) {
+            'package' => $this->packages_per_crate !== null
+                && $this->packages_per_crate > 0,
+
+            'kg' => $this->kg_per_crate !== null
+                && (float) $this->kg_per_crate > 0,
+
+            default => false,
+        };
+    }
+
+    /**
+     * Scope a query to products that can be ordered.
+     *
+     * Uses the same conditions as isOrderable().
+     */
+    public function scopeOrderable(Builder $query): Builder
+    {
+        return $query
+            ->where('is_active', true)
+            ->where('price', '>', 0)
+            ->whereHas('category', function (Builder $query) {
+                $query->where('is_active', true);
+            })
+            ->whereHas('crateType', function (Builder $query) {
+                $query->where('is_active', true);
+            })
+            ->where(function (Builder $query) {
+                $query
+                    ->where(function (Builder $query) {
+                        $query
+                            ->where('stock_unit', 'package')
+                            ->where('packages_per_crate', '>', 0);
+                    })
+                    ->orWhere(function (Builder $query) {
+                        $query
+                            ->where('stock_unit', 'kg')
+                            ->where('kg_per_crate', '>', 0);
+                    });
+            });
     }
 
     /**

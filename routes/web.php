@@ -5,6 +5,8 @@ use App\Http\Controllers\Admin\ProductCategoryController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Customer\ProductCatalogController;
+use App\Http\Controllers\Customer\CartController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -53,13 +55,33 @@ Route::middleware(['auth', 'verified'])->group(function () {
     |
     */
 
-    Route::middleware('role:customer')->group(function () {
+    Route::middleware('role:customer,system_admin')->group(function () {
 
+        // Dashboard voor zakelijke klanten
         Route::get('/customer', function () {
             return Inertia::render('customer/dashboard');
         })->name('customer.dashboard');
-    });
 
+        // Productcatalogus voor zakelijke klanten
+        Route::get('/customer/products', [ProductCatalogController::class, 'index'])
+            ->name('customer.products.index');
+
+        // Winkelmandje bekijken
+        Route::get('/customer/cart', [CartController::class, 'index'])
+            ->name('customer.cart.index');
+
+        // Producten toevoegen aan het winkelmandje
+        Route::post('/customer/cart', [CartController::class, 'store'])
+            ->name('customer.cart.store');
+
+        // Aantal bakken aanpassen
+        Route::patch('/customer/cart/{product}', [CartController::class, 'update'])
+            ->name('customer.cart.update');
+
+        // Product verwijderen uit het winkelmandje
+        Route::delete('/customer/cart/{product}', [CartController::class, 'destroy'])
+            ->name('customer.cart.destroy');
+    });
     /*
     |--------------------------------------------------------------------------
     | Beheerdersportaal
@@ -223,7 +245,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     |
     */
 
-    Route::middleware('role:driver')->group(function () {
+    Route::middleware('role:driver,system_admin')->group(function () {
 
         Route::get('/driver', function () {
             return Inertia::render('driver/dashboard');
