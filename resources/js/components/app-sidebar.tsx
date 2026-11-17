@@ -1,15 +1,20 @@
 import { Link, usePage } from "@inertiajs/react";
 import {
     Boxes,
+    CalendarClock,
     LayoutDashboard,
     Package,
+    PackageOpen,
     Settings,
+    ShoppingBasket,
     Truck,
     Users,
 } from "lucide-react";
+
 import AppLogo from "@/components/app-logo";
 import { NavMain } from "@/components/nav-main";
 import { NavUser } from "@/components/nav-user";
+
 import {
     Sidebar,
     SidebarContent,
@@ -19,6 +24,7 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from "@/components/ui/sidebar";
+
 import { dashboard } from "@/routes";
 import type { NavItem } from "@/types";
 
@@ -35,14 +41,28 @@ export function AppSidebar() {
 
     const mainNavItems: NavItem[] = [];
 
+    // Klantenportaal
     if (role === "customer") {
-        mainNavItems.push({
-            title: "Mijn overzicht",
-            href: "/customer",
-            icon: LayoutDashboard,
-        });
+        mainNavItems.push(
+            {
+                title: "Mijn overzicht",
+                href: "/customer",
+                icon: LayoutDashboard,
+            },
+            {
+                title: "Productcatalogus",
+                href: "/customer/products",
+                icon: ShoppingBasket,
+            },
+            {
+                title: "Openingsuren & leveringen",
+                href: "/customer/weekly-schedule",
+                icon: CalendarClock,
+            },
+        );
     }
 
+    // Beheerdersportaal
     if (role === "admin" || role === "system_admin") {
         mainNavItems.push(
             {
@@ -54,6 +74,11 @@ export function AppSidebar() {
                 title: "Productbeheer",
                 href: "/admin/products",
                 icon: Package,
+            },
+            {
+                title: "Baktypesbeheer",
+                href: "/admin/crate-types",
+                icon: PackageOpen,
             },
             {
                 title: "Voorraadbeheer",
@@ -68,6 +93,7 @@ export function AppSidebar() {
         );
     }
 
+    // Chauffeursportaal
     if (role === "driver") {
         mainNavItems.push({
             title: "Mijn leveringen",
@@ -76,6 +102,7 @@ export function AppSidebar() {
         });
     }
 
+    // Systeembeheer
     if (role === "system_admin") {
         mainNavItems.push({
             title: "Systeembeheer",
