@@ -7,6 +7,7 @@ use App\Models\Customer;
 use App\Models\Role;
 use App\Models\User;
 use App\Notifications\CustomerInvitation;
+use Illuminate\Auth\Passwords\PasswordBroker;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,7 +24,7 @@ class CustomerController extends Controller
      */
     public function index(Request $request): Response
     {
-        $search = trim($request->query('search', ''));
+        $search = trim((string) $request->query('search', ''));
 
         $customers = Customer::query()
             ->withCount('users')
@@ -61,7 +62,8 @@ class CustomerController extends Controller
     {
         $validated = $request->validate($this->customerRules());
 
-        $user = DB::transaction(function () use ($validated) {
+        /** @var User $user */
+        $user = DB::transaction(function () use ($validated): User {
             $customer = Customer::create($validated);
 
             $customerRole = Role::firstOrCreate(
@@ -78,7 +80,7 @@ class CustomerController extends Controller
             ]);
         });
 
-        $token = Password::broker()->createToken($user);
+        $token = $this->passwordBroker()->createToken($user);
 
         $user->notify(new CustomerInvitation($token));
 
@@ -89,90 +91,131 @@ class CustomerController extends Controller
 
     /**
      * Show the form for editing an existing business customer.
+     *
+     * Include the customer's weekly opening hours, delivery windows
+     * and exceptional schedule dates.
      */
     public function edit(Customer $customer): Response
     {
+        $weeklySchedules = $customer->weeklySchedules()
+            ->orderBy('day_of_week')
+            ->orderBy('type')
+            ->orderBy('start_time')
+            ->get([
+                'id',
+                'day_of_week',
+                'type',
+                'start_time',
+                'end_time',
+            ]);
+
+        $scheduleExceptions = $customer->scheduleExceptions()
+            ->orderBy('date')
+            ->orderBy('type')
+            ->orderBy('start_time')
+            ->get([
+                'id',
+                'date',
+                'type',
+                'is_closed',
+                'start_time',
+                'end_time',
+                'reason',
+            ]);
+
         return Inertia::render('admin/customers/edit', [
             'customer' => $customer,
+            'weeklySchedules' => $weeklySchedules,
+            'scheduleExceptions' => $scheduleExceptions,
         ]);
     }
 
     /**
      * Update an existing business customer.
      */
-    public function update(Request $request, Customer $customer): RedirectResponse
-    {
-        $user = $customer->users()->first();
+    public function update(
+        Request $request,
+        Customer $customer
+    ): RedirectResponse {
+        /** @var User|null $existingUser */
+        $existingUser = $customer->users()->first();
 
         $validated = $request->validate(
-            $this->customerRules($user?->id)
+            $this->customerRules($existingUser?->id)
         );
 
-        $notification = DB::transaction(function () use ($customer, $validated) {
-            $user = $customer->users()->first();
+        /**
+         * @var array{type: 'invitation'|'verification', user: User}|null $notification
+         */
+        $notification = DB::transaction(
+            function () use ($customer, $validated): ?array {
+                /** @var User|null $user */
+                $user = $customer->users()->first();
 
-            if ($user === null) {
+                if ($user === null) {
+                    $customer->update($validated);
+
+                    return null;
+                }
+
+                $oldEmail = $user->email;
+                $emailChanged = $oldEmail !== $validated['email'];
+
+                /*
+                 * Invalidate the old invitation token before changing
+                 * the email address used by the password broker.
+                 */
+                if ($emailChanged) {
+                    $this->passwordBroker()->deleteToken($user);
+                }
+
                 $customer->update($validated);
 
-                return null;
-            }
+                $user->name = $customer->contact_name;
+                $user->email = $customer->email;
 
-            $oldEmail = $user->email;
-            $emailChanged = $oldEmail !== $validated['email'];
+                if ($emailChanged) {
+                    $user->email_verified_at = null;
+                }
 
-            /*
-             * Invalidate the old invitation token before changing
-             * the email address used by the password broker.
-             */
-            if ($emailChanged) {
-                Password::broker()->deleteToken($user);
-            }
+                $user->save();
 
-            $customer->update($validated);
+                if (! $emailChanged) {
+                    return null;
+                }
 
-            $user->name = $customer->contact_name;
-            $user->email = $customer->email;
+                /*
+                 * An account without a first password activation
+                 * receives a new invitation at the updated address.
+                 */
+                if ($user->password_activated_at === null) {
+                    return [
+                        'type' => 'invitation',
+                        'user' => $user,
+                    ];
+                }
 
-            if ($emailChanged) {
-                $user->email_verified_at = null;
-            }
-
-            $user->save();
-
-            if (! $emailChanged) {
-                return null;
-            }
-
-            /*
-             * An account without a first password activation
-             * receives a new invitation at the updated address.
-             */
-            if ($user->password_activated_at === null) {
+                /*
+                 * An activated account keeps its password but must
+                 * verify the updated email address.
+                 */
                 return [
-                    'type' => 'invitation',
+                    'type' => 'verification',
                     'user' => $user,
                 ];
             }
-
-            /*
-             * An activated account keeps its password but must
-             * verify the updated email address.
-             */
-            return [
-                'type' => 'verification',
-                'user' => $user,
-            ];
-        });
+        );
 
         /*
          * Send notifications only after the customer and user
          * records have been successfully updated.
          */
         if ($notification !== null) {
+            /** @var User $user */
             $user = $notification['user'];
 
             if ($notification['type'] === 'invitation') {
-                $token = Password::broker()->createToken($user);
+                $token = $this->passwordBroker()->createToken($user);
 
                 $user->notify(new CustomerInvitation($token));
             } else {
@@ -183,6 +226,20 @@ class CustomerController extends Controller
         return redirect()
             ->route('admin.customers.index')
             ->with('success', 'De klantgegevens zijn succesvol bijgewerkt.');
+    }
+
+    /**
+     * Resolve the concrete Laravel password broker.
+     *
+     * The concrete broker exposes token management methods that
+     * some PHP language servers cannot resolve through the contract.
+     */
+    private function passwordBroker(): PasswordBroker
+    {
+        /** @var PasswordBroker $broker */
+        $broker = Password::broker();
+
+        return $broker;
     }
 
     /**
