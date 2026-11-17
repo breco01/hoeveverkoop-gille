@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\CrateType;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -55,18 +56,35 @@ class ProductManagementTest extends TestCase
         ], $attributes));
     }
 
+    private function createCrateType(): CrateType
+    {
+        return CrateType::query()->firstOrCreate(
+            ['name' => 'Blauw T'],
+            [
+                'deposit_cents' => 90,
+                'is_active' => true,
+            ]
+        );
+    }
+
     private function createProduct(
         ProductCategory $category,
         array $attributes = []
     ): Product {
+        $crateType = $this->createCrateType();
+
         return Product::create(array_merge([
             'product_category_id' => $category->id,
+            'crate_type_id' => $crateType->id,
             'name' => 'Bintje 10 kg',
             'slug' => 'bintje-10-kg',
             'sku' => 'AARD-BIN-10',
             'description' => 'Verse Bintje-aardappelen',
             'unit' => 'kg',
+            'stock_unit' => 'package',
             'unit_quantity' => 10,
+            'packages_per_crate' => 1,
+            'kg_per_crate' => null,
             'price' => 8.50,
             'sort_order' => 0,
             'is_active' => true,
@@ -77,13 +95,19 @@ class ProductManagementTest extends TestCase
         ProductCategory $category,
         array $overrides = []
     ): array {
+        $crateType = $this->createCrateType();
+
         return array_merge([
             'product_category_id' => $category->id,
+            'crate_type_id' => $crateType->id,
             'name' => 'Charlotte 5 kg',
             'sku' => 'AARD-CHA-05',
             'description' => 'Verse Charlotte-aardappelen',
             'unit' => 'kg',
+            'stock_unit' => 'package',
             'unit_quantity' => 5,
+            'packages_per_crate' => 1,
+            'kg_per_crate' => null,
             'price' => 6.50,
             'sort_order' => 1,
             'is_active' => true,

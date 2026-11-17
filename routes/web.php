@@ -1,12 +1,16 @@
+
 <?php
 
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\DeliveryZoneController;
 use App\Http\Controllers\Admin\ProductCategoryController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\StockController;
-use App\Http\Controllers\DashboardController;
-use App\Http\Controllers\Customer\ProductCatalogController;
 use App\Http\Controllers\Customer\CartController;
+use App\Http\Controllers\Customer\ProductCatalogController;
+use App\Http\Controllers\Customer\ScheduleExceptionController;
+use App\Http\Controllers\Customer\WeeklyScheduleController;
+use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 
@@ -51,20 +55,32 @@ Route::middleware(['auth', 'verified'])->group(function () {
     | Klantenportaal
     |--------------------------------------------------------------------------
     |
-    | Uitsluitend toegankelijk voor zakelijke klanten.
+    | Toegankelijk voor zakelijke klanten en systeembeheerders.
     |
     */
 
-    Route::middleware('role:customer,system_admin')->group(function () {
+    Route::middleware('role:customer')->group(function () {
 
         // Dashboard voor zakelijke klanten
         Route::get('/customer', function () {
             return Inertia::render('customer/dashboard');
         })->name('customer.dashboard');
 
+        /*
+        |--------------------------------------------------------------------------
+        | Productcatalogus
+        |--------------------------------------------------------------------------
+        */
+
         // Productcatalogus voor zakelijke klanten
         Route::get('/customer/products', [ProductCatalogController::class, 'index'])
             ->name('customer.products.index');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Winkelmandje
+        |--------------------------------------------------------------------------
+        */
 
         // Winkelmandje bekijken
         Route::get('/customer/cart', [CartController::class, 'index'])
@@ -76,12 +92,76 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Aantal bakken aanpassen
         Route::patch('/customer/cart/{product}', [CartController::class, 'update'])
+            ->whereNumber('product')
             ->name('customer.cart.update');
 
         // Product verwijderen uit het winkelmandje
         Route::delete('/customer/cart/{product}', [CartController::class, 'destroy'])
+            ->whereNumber('product')
             ->name('customer.cart.destroy');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Openingsuren en levervensters
+        |--------------------------------------------------------------------------
+        |
+        | Zakelijke klanten kunnen hun eigen openingsuren en
+        | toegestane levervensters raadplegen en aanpassen.
+        |
+        | De controller controleert welke zakelijke klant
+        | aan de aangemelde gebruiker gekoppeld is.
+        |
+        */
+
+        // Openingsuren en levervensters bekijken en bewerken
+        Route::get('/customer/weekly-schedule', [WeeklyScheduleController::class, 'edit'])
+            ->name('customer.weekly-schedule.edit');
+
+        // Openingsuren en levervensters opslaan
+        Route::put('/customer/weekly-schedule', [WeeklyScheduleController::class, 'update'])
+            ->name('customer.weekly-schedule.update');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Uitzonderlijke openingsuren en sluitingsdagen
+        |--------------------------------------------------------------------------
+        |
+        | Zakelijke klanten kunnen uitzonderingen op hun gewone
+        | weekplanning beheren.
+        |
+        | Voorbeelden:
+        | - Jaarlijkse vakantie
+        | - Feestdagen
+        | - Uitzonderlijke sluitingsdagen
+        | - Afwijkende openingsuren
+        | - Afwijkende levervensters
+        |
+        | De controller controleert of de uitzonderingen
+        | bij de aangemelde zakelijke klant horen.
+        |
+        */
+
+        // Uitzonderingen en sluitingsdagen bekijken
+        Route::get(
+            '/customer/schedule-exceptions',
+            [ScheduleExceptionController::class, 'index']
+        )->name('customer.schedule-exceptions.index');
+
+        // Nieuwe uitzondering of vakantieperiode opslaan
+        Route::post(
+            '/customer/schedule-exceptions',
+            [ScheduleExceptionController::class, 'store']
+        )->name('customer.schedule-exceptions.store');
+
+        // Bestaande uitzondering verwijderen
+        Route::delete(
+            '/customer/schedule-exceptions/{scheduleException}',
+            [ScheduleExceptionController::class, 'destroy']
+        )
+            ->whereNumber('scheduleException')
+            ->name('customer.schedule-exceptions.destroy');
     });
+
     /*
     |--------------------------------------------------------------------------
     | Beheerdersportaal
@@ -136,6 +216,38 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/admin/customers/{customer}', [CustomerController::class, 'update'])
             ->whereNumber('customer')
             ->name('admin.customers.update');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Leverzonebeheer
+        |--------------------------------------------------------------------------
+        |
+        | Leverzones aanmaken, raadplegen, bewerken en verwijderen.
+        | Zakelijke klanten kunnen aan meerdere leverzones
+        | gekoppeld worden.
+        |
+        | Leverzones met bestaande levermomenten kunnen niet
+        | verwijderd worden.
+        |
+        | Uitsluitend toegankelijk voor beheerders en
+        | systeembeheerders.
+        |
+        */
+
+        Route::resource('admin/delivery-zones', DeliveryZoneController::class)
+            ->except(['show'])
+            ->parameters([
+                'delivery-zones' => 'deliveryZone',
+            ])
+            ->whereNumber('deliveryZone')
+            ->names([
+                'index' => 'admin.delivery-zones.index',
+                'create' => 'admin.delivery-zones.create',
+                'store' => 'admin.delivery-zones.store',
+                'edit' => 'admin.delivery-zones.edit',
+                'update' => 'admin.delivery-zones.update',
+                'destroy' => 'admin.delivery-zones.destroy',
+            ]);
 
         /*
         |--------------------------------------------------------------------------
@@ -239,13 +351,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
     | Chauffeursportaal
     |--------------------------------------------------------------------------
     |
-    | Uitsluitend toegankelijk voor chauffeurs.
+    | Uitsluitend toegankelijk voor chauffeurs en systeembeheerders.
     | Hier worden leverroutes, laadlijsten en
     | leverstatussen geraadpleegd.
     |
     */
 
-    Route::middleware('role:driver,system_admin')->group(function () {
+    Route::middleware('role:driver')->group(function () {
 
         Route::get('/driver', function () {
             return Inertia::render('driver/dashboard');
