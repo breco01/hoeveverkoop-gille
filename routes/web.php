@@ -2,6 +2,7 @@
 <?php
 
 use App\Http\Controllers\Admin\CustomerController;
+use App\Http\Controllers\Admin\CrateTypeController;
 use App\Http\Controllers\Admin\DeliveryZoneController;
 use App\Http\Controllers\Admin\ProductCategoryController;
 use App\Http\Controllers\Admin\ProductController;
@@ -344,6 +345,46 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::patch('/admin/stock/{product}/minimum', [StockController::class, 'updateMinimum'])
             ->whereNumber('product')
             ->name('admin.stock.minimum.update');
+
+        /*
+        |--------------------------------------------------------------------------
+        | Baktypesbeheer
+        |--------------------------------------------------------------------------
+        |
+        | Beheerders en systeembeheerders kunnen baktypes
+        | toevoegen, bewerken, activeren, deactiveren en verwijderen.
+        |
+        | Baktypes die aan producten gekoppeld zijn, kunnen
+        | niet verwijderd worden.
+        |
+        */
+
+        // Overzicht van alle baktypes
+        Route::get('/admin/crate-types', [CrateTypeController::class, 'index'])
+            ->name('admin.crate-types.index');
+
+        // Formulier voor een nieuw baktype
+        Route::get('/admin/crate-types/create', [CrateTypeController::class, 'create'])
+            ->name('admin.crate-types.create');
+
+        // Nieuw baktype opslaan
+        Route::post('/admin/crate-types', [CrateTypeController::class, 'store'])
+            ->name('admin.crate-types.store');
+
+        // Formulier voor een bestaand baktype
+        Route::get('/admin/crate-types/{crateType}/edit', [CrateTypeController::class, 'edit'])
+            ->whereNumber('crateType')
+            ->name('admin.crate-types.edit');
+
+        // Bestaand baktype bijwerken
+        Route::put('/admin/crate-types/{crateType}', [CrateTypeController::class, 'update'])
+            ->whereNumber('crateType')
+            ->name('admin.crate-types.update');
+
+        // Baktype verwijderen als het niet in gebruik is
+        Route::delete('/admin/crate-types/{crateType}', [CrateTypeController::class, 'destroy'])
+            ->whereNumber('crateType')
+            ->name('admin.crate-types.destroy');
     });
 
     /*
