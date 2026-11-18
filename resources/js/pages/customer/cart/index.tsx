@@ -2,7 +2,8 @@ import AppLayout from "@/layouts/app-layout";
 import type { BreadcrumbItem } from "@/types";
 import { Head, Link, router } from "@inertiajs/react";
 import { Minus, Plus, ShoppingBasket, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 type CartItem = {
     product_id: number;
@@ -61,6 +62,232 @@ function getCrateContents(item: CartItem): string {
     }
 
     return `${quantityFormatter.format(Number(item.kg_per_crate))} kg`;
+}
+
+const MAX_CRATES = 999;
+const CONFIRM_CRATES = 10;
+
+function parseCrateQuantity(value: string): number | null {
+    if (!/^\d+$/.test(value)) return null;
+    const quantity = Number(value);
+    return Number.isSafeInteger(quantity) &&
+        quantity >= 1 &&
+        quantity <= MAX_CRATES
+        ? quantity
+        : null;
+}
+
+function ConfirmCartQuantityDialog({
+    productName,
+    quantity,
+    onCancel,
+    onConfirm,
+}: {
+    productName: string;
+    quantity: number;
+    onCancel: () => void;
+    onConfirm: () => void;
+}) {
+    const dialogRef = useRef<HTMLDialogElement>(null);
+
+    useEffect(() => {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        dialog.showModal();
+        return () => dialog.close();
+    }, []);
+
+    return createPortal(
+        <dialog
+            ref={dialogRef}
+            onCancel={(event) => {
+                event.preventDefault();
+                onCancel();
+            }}
+            aria-labelledby="cart-confirm-title"
+            aria-describedby="cart-confirm-description"
+            className="m-auto w-[calc(100%-2rem)] max-w-lg rounded-xl border bg-card p-0 text-card-foreground shadow-2xl backdrop:bg-black/70"
+        >
+            <div className="space-y-4 p-6">
+                <div className="flex items-center gap-4 sm:gap-5">
+                    <img
+                        src="/images/assistant/assistant-thinking.png"
+                        alt=""
+                        aria-hidden="true"
+                        className="h-32 w-28 shrink-0 object-contain sm:h-44 sm:w-40"
+                    />
+                    <div className="min-w-0 space-y-2">
+                        <h2
+                            id="cart-confirm-title"
+                            className="text-xl font-semibold tracking-tight"
+                        >
+                            Controleer je aantal bakken
+                        </h2>
+                        <p
+                            id="cart-confirm-description"
+                            className="text-sm leading-relaxed text-muted-foreground"
+                        >
+                            {/^(\d)\1+$/.test(String(quantity))
+                                ? "Heb je misschien per ongeluk een cijfer dubbel getypt? Controleer even of dit aantal klopt."
+                                : "Je hebt een vrij groot aantal bakken geselecteerd. Klopt dit aantal?"}
+                        </p>
+                    </div>
+                </div>
+                <div className="rounded-lg border bg-muted/40 px-4 py-3">
+                    <p className="text-sm font-medium">{productName}</p>
+                    <p className="mt-1 text-2xl font-semibold tabular-nums">
+                        {quantity}{" "}
+                        <span className="text-sm font-normal text-muted-foreground">
+                            bakken
+                        </span>
+                    </p>
+                </div>
+                <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                    <button
+                        type="button"
+                        onClick={onCancel}
+                        className="rounded-lg border px-4 py-2.5 text-sm font-medium hover:bg-muted"
+                    >
+                        Aantal aanpassen
+                    </button>
+                    <button
+                        type="button"
+                        onClick={onConfirm}
+                        className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:opacity-90"
+                    >
+                        Toch aanpassen
+                    </button>
+                </div>
+            </div>
+        </dialog>,
+        document.body,
+    );
+}
+
+function CartQuantityInput({
+    item,
+    disabled,
+    onUpdate,
+}: {
+    item: CartItem;
+    disabled: boolean;
+    onUpdate: (item: CartItem, quantity: number) => void;
+}) {
+    const [value, setValue] = useState(String(item.quantity));
+    const [pendingQuantity, setPendingQuantity] = useState<number | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        setValue(String(item.quantity));
+        setError(null);
+    }, [item.quantity]);
+
+    function commit(valueToSave: string, manual: boolean) {
+        if (disabled || pendingQuantity !== null) return;
+        const quantity = parseCrateQuantity(valueToSave);
+        if (quantity === null) {
+            setError("Vul een geheel aantal tussen 1 en 999 in.");
+            setValue(String(item.quantity));
+            return;
+        }
+        setValue(String(quantity));
+        setError(null);
+        if (quantity === item.quantity) return;
+        if (manual && quantity >= CONFIRM_CRATES) {
+            setPendingQuantity(quantity);
+            return;
+        }
+        onUpdate(item, quantity);
+    }
+
+    function step(delta: number) {
+        if (disabled || pendingQuantity !== null) return;
+        const parsed = parseCrateQuantity(value);
+        const next = Math.max(
+            1,
+            Math.min(MAX_CRATES, (parsed ?? item.quantity) + delta),
+        );
+        setValue(String(next));
+        setError(null);
+        if (next !== item.quantity) onUpdate(item, next);
+    }
+
+    return (
+        <>
+            {pendingQuantity !== null && (
+                <ConfirmCartQuantityDialog
+                    productName={item.name}
+                    quantity={pendingQuantity}
+                    onCancel={() => {
+                        setPendingQuantity(null);
+                        setValue(String(item.quantity));
+                    }}
+                    onConfirm={() => {
+                        onUpdate(item, pendingQuantity);
+                        setPendingQuantity(null);
+                    }}
+                />
+            )}
+            <div>
+                <div className="flex w-fit items-center rounded-lg border">
+                    <button
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => step(-1)}
+                        disabled={disabled || item.quantity <= 1}
+                        aria-label={`Eén bak minder ${item.name}`}
+                        className="rounded-l-lg p-2 hover:bg-muted disabled:opacity-40"
+                    >
+                        <Minus size={16} />
+                    </button>
+                    <input
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        pattern="[0-9]*"
+                        value={value}
+                        onFocus={(event) => event.currentTarget.select()}
+                        onChange={(event) => {
+                            const next = event.target.value;
+                            if (next === "" || /^\d{1,3}$/.test(next)) {
+                                setValue(next);
+                                setError(null);
+                            }
+                        }}
+                        onBlur={() => commit(value, true)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                                event.currentTarget.blur();
+                            } else if (event.key === "Escape") {
+                                setValue(String(item.quantity));
+                                setError(null);
+                                event.currentTarget.blur();
+                            }
+                        }}
+                        disabled={disabled}
+                        aria-label={`Aantal bakken ${item.name}`}
+                        aria-invalid={error !== null}
+                        className="w-12 bg-transparent px-0 text-center text-sm font-medium tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <button
+                        type="button"
+                        onMouseDown={(event) => event.preventDefault()}
+                        onClick={() => step(1)}
+                        disabled={disabled || item.quantity >= MAX_CRATES}
+                        aria-label={`Eén bak meer ${item.name}`}
+                        className="rounded-r-lg p-2 hover:bg-muted disabled:opacity-40"
+                    >
+                        <Plus size={16} />
+                    </button>
+                </div>
+                {error && (
+                    <p role="alert" className="mt-1 text-xs text-destructive">
+                        {error}
+                    </p>
+                )}
+            </div>
+        </>
+    );
 }
 
 export default function Index({
@@ -206,47 +433,11 @@ export default function Index({
                                         </div>
 
                                         <div className="mt-auto flex flex-wrap items-center justify-between gap-3">
-                                            <div className="flex items-center rounded-lg border">
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        updateQuantity(
-                                                            item,
-                                                            item.quantity - 1,
-                                                        )
-                                                    }
-                                                    disabled={
-                                                        processingId !== null ||
-                                                        item.quantity <= 1
-                                                    }
-                                                    aria-label="Eén bak minder"
-                                                    className="rounded-l-lg p-2 hover:bg-muted disabled:opacity-40"
-                                                >
-                                                    <Minus size={16} />
-                                                </button>
-
-                                                <span className="min-w-12 px-2 text-center text-sm font-medium tabular-nums">
-                                                    {item.quantity}
-                                                </span>
-
-                                                <button
-                                                    type="button"
-                                                    onClick={() =>
-                                                        updateQuantity(
-                                                            item,
-                                                            item.quantity + 1,
-                                                        )
-                                                    }
-                                                    disabled={
-                                                        processingId !== null ||
-                                                        item.quantity >= 999
-                                                    }
-                                                    aria-label="Eén bak meer"
-                                                    className="rounded-r-lg p-2 hover:bg-muted disabled:opacity-40"
-                                                >
-                                                    <Plus size={16} />
-                                                </button>
-                                            </div>
+                                            <CartQuantityInput
+                                                item={item}
+                                                disabled={processingId !== null}
+                                                onUpdate={updateQuantity}
+                                            />
 
                                             <div className="text-right">
                                                 <p className="text-lg font-semibold tabular-nums">
@@ -254,7 +445,7 @@ export default function Index({
                                                         item.line_total,
                                                     )}
                                                 </p>
-                                                
+
                                                 <p className="mt-1 text-xs text-muted-foreground">
                                                     +{" "}
                                                     {priceFormatter.format(
