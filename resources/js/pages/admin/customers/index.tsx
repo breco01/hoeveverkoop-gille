@@ -1,8 +1,8 @@
-import AppLayout from '@/layouts/app-layout';
-import type { BreadcrumbItem } from '@/types';
-import { Head, Link, router } from '@inertiajs/react';
-import { useEffect, useState } from 'react';
-import type { FormEvent } from 'react';
+import AppLayout from "@/layouts/app-layout";
+import type { BreadcrumbItem } from "@/types";
+import { Head, Link, router } from "@inertiajs/react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 
 type Customer = {
     id: number;
@@ -11,7 +11,6 @@ type Customer = {
     email: string | null;
     phone: string | null;
     is_active: boolean;
-    users_count: number;
 };
 
 type PaginatedCustomers = {
@@ -34,16 +33,16 @@ type Props = {
 
 const breadcrumbs: BreadcrumbItem[] = [
     {
-        title: 'Klantenbeheer',
-        href: '/admin/customers',
+        title: "Klantenbeheer",
+        href: "/admin/customers",
     },
 ];
 
 export default function Index({ customers, filters }: Props) {
-    const [search, setSearch] = useState(filters.search ?? '');
+    const [search, setSearch] = useState(filters.search ?? "");
 
     useEffect(() => {
-        setSearch(filters.search ?? '');
+        setSearch(filters.search ?? "");
     }, [filters.search]);
 
     const handleSearch = (event: FormEvent<HTMLFormElement>) => {
@@ -52,7 +51,7 @@ export default function Index({ customers, filters }: Props) {
         const searchTerm = search.trim();
 
         router.get(
-            '/admin/customers',
+            "/admin/customers",
             searchTerm ? { search: searchTerm } : {},
             {
                 preserveState: true,
@@ -63,10 +62,10 @@ export default function Index({ customers, filters }: Props) {
     };
 
     const clearSearch = () => {
-        setSearch('');
+        setSearch("");
 
         router.get(
-            '/admin/customers',
+            "/admin/customers",
             {},
             {
                 preserveState: true,
@@ -154,7 +153,7 @@ export default function Index({ customers, filters }: Props) {
 
                     {/* Klantentabel */}
                     <div className="overflow-x-auto">
-                        <table className="w-full min-w-[900px] text-left text-sm">
+                        <table className="w-full min-w-[800px] text-left text-sm">
                             <thead className="border-b bg-muted/50">
                                 <tr>
                                     <th className="px-4 py-3 font-medium">
@@ -171,10 +170,6 @@ export default function Index({ customers, filters }: Props) {
 
                                     <th className="px-4 py-3 font-medium">
                                         Telefoon
-                                    </th>
-
-                                    <th className="px-4 py-3 text-center font-medium">
-                                        Gebruikers
                                     </th>
 
                                     <th className="px-4 py-3 font-medium">
@@ -202,28 +197,24 @@ export default function Index({ customers, filters }: Props) {
                                         </td>
 
                                         <td className="px-4 py-3">
-                                            {customer.email ?? '—'}
+                                            {customer.email ?? "—"}
                                         </td>
 
                                         <td className="px-4 py-3">
-                                            {customer.phone ?? '—'}
-                                        </td>
-
-                                        <td className="px-4 py-3 text-center">
-                                            {customer.users_count}
+                                            {customer.phone ?? "—"}
                                         </td>
 
                                         <td className="px-4 py-3">
                                             <span
                                                 className={
                                                     customer.is_active
-                                                        ? 'text-green-600 dark:text-green-400'
-                                                        : 'text-muted-foreground'
+                                                        ? "text-green-600 dark:text-green-400"
+                                                        : "text-muted-foreground"
                                                 }
                                             >
                                                 {customer.is_active
-                                                    ? 'Actief'
-                                                    : 'Inactief'}
+                                                    ? "Actief"
+                                                    : "Inactief"}
                                             </span>
                                         </td>
 
@@ -245,14 +236,14 @@ export default function Index({ customers, filters }: Props) {
                             <div className="p-10 text-center">
                                 <p className="text-sm font-medium">
                                     {filters.search
-                                        ? 'Geen klanten gevonden'
-                                        : 'Nog geen zakelijke klanten'}
+                                        ? "Geen klanten gevonden"
+                                        : "Nog geen zakelijke klanten"}
                                 </p>
 
                                 <p className="mt-1 text-sm text-muted-foreground">
                                     {filters.search
-                                        ? 'Probeer een andere zoekterm of wis de zoekopdracht.'
-                                        : 'Voeg je eerste zakelijke klant toe om van start te gaan.'}
+                                        ? "Probeer een andere zoekterm of wis de zoekopdracht."
+                                        : "Voeg je eerste zakelijke klant toe om van start te gaan."}
                                 </p>
 
                                 {filters.search && (
@@ -273,7 +264,7 @@ export default function Index({ customers, filters }: Props) {
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                     <p className="text-sm text-muted-foreground">
                         {customers.total === 0
-                            ? 'Geen klanten gevonden'
+                            ? "Geen klanten gevonden"
                             : `${customers.from}–${customers.to} van ${customers.total} klanten`}
                     </p>
 
@@ -294,7 +285,7 @@ export default function Index({ customers, filters }: Props) {
                             )}
 
                             <span className="text-sm text-muted-foreground">
-                                Pagina {customers.current_page} van{' '}
+                                Pagina {customers.current_page} van{" "}
                                 {customers.last_page}
                             </span>
 
