@@ -580,9 +580,9 @@ export default function ProductEdit({
                                                 id="unit_quantity"
                                                 name="unit_quantity"
                                                 type="number"
-                                                min="0.001"
+                                                min="0.5"
                                                 max="9999999.999"
-                                                step="0.001"
+                                                step="0.5"
                                                 value={data.unit_quantity}
                                                 onChange={(event) =>
                                                     setData(
@@ -665,9 +665,9 @@ export default function ProductEdit({
                                             id="kg_per_crate"
                                             name="kg_per_crate"
                                             type="number"
-                                            min="0.001"
+                                            min="0.5"
                                             max="9999999.999"
-                                            step="0.001"
+                                            step="0.5"
                                             value={data.kg_per_crate}
                                             onChange={(event) =>
                                                 setData(
