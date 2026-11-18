@@ -21,6 +21,8 @@ interface StockProduct {
     unit_quantity: string;
     stock_unit: "package" | "kg";
     stock_unit_label: string;
+    packages_per_crate: string | number | null;
+    kg_per_crate: string | number | null;
     total_weight: string;
     category: string | null;
     is_active: boolean;
@@ -78,6 +80,69 @@ function formatQuantity(value: string | number): string {
         minimumFractionDigits: 0,
         maximumFractionDigits: 3,
     }).format(Number(value));
+}
+
+/** Display the stored quantity first, with a subtle crate breakdown below. */
+function StockAmount({
+    product,
+    value,
+    emphasis = false,
+}: {
+    product: StockProduct;
+    value: string;
+    emphasis?: boolean;
+}) {
+    const quantity = Number(value);
+    const unitLabel = product.stock_unit === "package" ? "zakken" : "kg";
+    const capacity = Number(
+        product.stock_unit === "package"
+            ? product.packages_per_crate
+            : product.kg_per_crate,
+    );
+
+    let breakdown: string | null = null;
+
+    if (
+        Number.isFinite(quantity) &&
+        quantity > 0 &&
+        Number.isFinite(capacity) &&
+        capacity > 0
+    ) {
+        // Integer thousandths avoid floating-point remainder artifacts.
+        const quantityUnits = Math.round(quantity * 1000);
+        const capacityUnits = Math.round(capacity * 1000);
+
+        if (capacityUnits > 0) {
+            const crates = Math.floor(quantityUnits / capacityUnits);
+            const remainder = (quantityUnits % capacityUnits) / 1000;
+            const remainderLabel =
+                product.stock_unit === "package"
+                    ? remainder === 1
+                        ? "zak"
+                        : "zakken"
+                    : "kg";
+
+            if (crates > 0) {
+                breakdown = `${formatQuantity(crates)} ${crates === 1 ? "bak" : "bakken"}${remainder > 0 ? ` + ${formatQuantity(remainder)} ${remainderLabel}` : ""}`;
+            }
+        }
+    }
+
+    return (
+        <div>
+            <div className={emphasis ? "font-semibold" : "font-medium"}>
+                {Number.isFinite(quantity) ? formatQuantity(quantity) : "—"}{" "}
+                <span className="font-normal text-muted-foreground">
+                    {unitLabel}
+                </span>
+            </div>
+            {breakdown && (
+                <div className="mt-1 whitespace-nowrap text-xs text-muted-foreground">
+                    {breakdown}
+                </div>
+            )}
+        </div>
+    );
 }
 
 function StockStatus({ product }: { product: StockProduct }) {
@@ -439,63 +504,38 @@ export default function StockIndex({ products, statistics, filters }: Props) {
                                             </td>
 
                                             <td className="px-5 py-4">
-                                                <div>
-                                                    <span className="font-medium">
-                                                        {formatQuantity(
-                                                            product.quantity,
-                                                        )}
-                                                    </span>
-
-                                                    <span className="ml-1 text-muted-foreground">
-                                                        {
-                                                            product.stock_unit_label
-                                                        }
-                                                    </span>
-                                                </div>
-
-                                                {product.stock_unit ===
-                                                    "package" &&
-                                                    Number(product.quantity) >
-                                                        0 && (
-                                                        <div className="mt-1 text-xs text-muted-foreground">
-                                                            {formatQuantity(
-                                                                product.total_weight,
-                                                            )}{" "}
-                                                            kg totaal
-                                                        </div>
-                                                    )}
+                                                <StockAmount
+                                                    product={product}
+                                                    value={product.quantity}
+                                                />
                                             </td>
 
                                             <td className="px-5 py-4">
-                                                {formatQuantity(
-                                                    product.reserved_quantity,
-                                                )}
-
-                                                <span className="ml-1 text-muted-foreground">
-                                                    {product.stock_unit_label}
-                                                </span>
+                                                <StockAmount
+                                                    product={product}
+                                                    value={
+                                                        product.reserved_quantity
+                                                    }
+                                                />
                                             </td>
 
                                             <td className="px-5 py-4">
-                                                <span className="font-semibold">
-                                                    {formatQuantity(
-                                                        product.available_quantity,
-                                                    )}
-                                                </span>
-
-                                                <span className="ml-1 text-muted-foreground">
-                                                    {product.stock_unit_label}
-                                                </span>
+                                                <StockAmount
+                                                    product={product}
+                                                    value={
+                                                        product.available_quantity
+                                                    }
+                                                    emphasis
+                                                />
                                             </td>
 
                                             <td className="px-5 py-4">
-                                                {formatQuantity(
-                                                    product.minimum_quantity,
-                                                )}
-
-                                                <span className="ml-1 text-muted-foreground">
-                                                    {product.stock_unit_label}
-                                                </span>
+                                                <StockAmount
+                                                    product={product}
+                                                    value={
+                                                        product.minimum_quantity
+                                                    }
+                                                />
                                             </td>
 
                                             <td className="px-5 py-4">

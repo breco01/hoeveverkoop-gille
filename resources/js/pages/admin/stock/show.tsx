@@ -36,6 +36,8 @@ interface Product {
     sku: string | null;
     unit: string;
     unit_quantity: string;
+    packages_per_crate: number | string | null;
+    kg_per_crate: number | string | null;
     stock_unit: "package" | "kg";
     stock_unit_label: string;
     category: string | null;
@@ -115,6 +117,33 @@ function formatQuantity(value: string | number): string {
     }).format(Number(value));
 }
 
+// Stock stays in bags (packaged) or kilograms (bulk) in the database.
+function splitQuantity(quantity: string | number, perCrate: number) {
+    const value = Math.max(0, Number(quantity) || 0);
+    if (!(perCrate > 0)) return { crates: "0", loose: String(value) };
+    const crates = Math.floor((value + 1e-8) / perCrate);
+    const loose = Math.max(
+        0,
+        Math.round((value - crates * perCrate) * 1000) / 1000,
+    );
+    return { crates: String(crates), loose: String(loose) };
+}
+
+function stockQuantityLabel(
+    quantity: string | number,
+    perCrate: number,
+    isPackage: boolean,
+): string {
+    if (!(perCrate > 0))
+        return `${formatQuantity(quantity)} ${isPackage ? "zakken" : "kg"}`;
+    const { crates, loose } = splitQuantity(quantity, perCrate);
+    const crateCount = Number(crates);
+    const looseCount = Number(loose);
+    const crateLabel = `${formatQuantity(crateCount)} ${crateCount === 1 ? "bak" : "bakken"}`;
+    if (looseCount === 0) return crateLabel;
+    return `${crateLabel} + ${formatQuantity(looseCount)} ${isPackage ? (looseCount === 1 ? "zak" : "zakken") : "kg"}`;
+}
+
 function formatDate(value: string): string {
     return new Intl.DateTimeFormat("nl-BE", {
         dateStyle: "medium",
@@ -175,6 +204,23 @@ function getStockStatus(product: Product) {
 export default function StockShow({ product, movements }: Props) {
     const [action, setAction] = useState<StockAction>("addition");
 
+    const isPackage = product.stock_unit === "package";
+    const perCrate = Number(
+        isPackage ? product.packages_per_crate : product.kg_per_crate,
+    );
+    const hasCrateConversion = Number.isFinite(perCrate) && perCrate > 0;
+    const looseLabel = isPackage ? "Losse zakken" : "Extra kg";
+    const looseStep = isPackage ? "1" : "1";
+
+    const [stockCrates, setStockCrates] = useState("0");
+    const [stockLoose, setStockLoose] = useState("0");
+    const initialMinimum = splitQuantity(
+        product.stock.minimum_quantity,
+        perCrate,
+    );
+    const [minimumCrates, setMinimumCrates] = useState(initialMinimum.crates);
+    const [minimumLoose, setMinimumLoose] = useState(initialMinimum.loose);
+
     const stockForm = useForm({
         type: "addition" as StockAction,
         quantity: "",
@@ -182,8 +228,39 @@ export default function StockShow({ product, movements }: Props) {
     });
 
     const minimumForm = useForm({
-        minimum_quantity: String(Number(product.stock.minimum_quantity)),
+        minimum_quantity: product.stock.minimum_quantity,
     });
+
+    const calculateQuantity = (crates: string, loose: string): string => {
+        const total = Number(crates || 0) * perCrate + Number(loose || 0);
+        return String(Math.round(total * 1000) / 1000);
+    };
+
+    const stockTotal = hasCrateConversion
+        ? calculateQuantity(stockCrates, stockLoose)
+        : stockLoose;
+    const minimumTotal = hasCrateConversion
+        ? calculateQuantity(minimumCrates, minimumLoose)
+        : minimumLoose;
+
+    const isValidQuantity = (crates: string, loose: string, total: string) => {
+        const crateCount = Number(crates || 0);
+        const looseCount = Number(loose || 0);
+        const amount = Number(total);
+        return (
+            Number.isInteger(crateCount) &&
+            crateCount >= 0 &&
+            Number.isFinite(looseCount) &&
+            looseCount >= 0 &&
+            (isPackage
+                ? Number.isInteger(looseCount)
+                : Math.abs(Math.round(looseCount * 1000) - looseCount * 1000) <
+                  1e-7) &&
+            Number.isFinite(amount) &&
+            amount >= 0 &&
+            amount <= 999999
+        );
+    };
 
     const breadcrumbs: BreadcrumbItem[] = [
         {
@@ -212,21 +289,32 @@ export default function StockShow({ product, movements }: Props) {
     function handleStockSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
 
+        if (
+            !isValidQuantity(stockCrates, stockLoose, stockTotal) ||
+            (action !== "correction" && Number(stockTotal) <= 0)
+        ) {
+            stockForm.setError(
+                "quantity",
+                "Geef een geldige hoeveelheid groter dan nul op (bij een correctie mag nul).",
+            );
+            return;
+        }
+
         router.patch(
             `/admin/stock/${product.id}`,
             {
                 type: stockForm.data.type,
-                quantity: normalizeQuantity(stockForm.data.quantity),
+                quantity: normalizeQuantity(stockTotal),
                 reason: stockForm.data.reason,
             },
             {
                 preserveScroll: true,
                 onStart: () => stockForm.clearErrors(),
-                onError: (errors) => {
-                    stockForm.setError(errors);
-                },
+                onError: (errors) => stockForm.setError(errors),
                 onSuccess: () => {
-                    stockForm.reset("quantity", "reason");
+                    setStockCrates("0");
+                    setStockLoose("0");
+                    stockForm.reset("reason");
                 },
             },
         );
@@ -235,19 +323,21 @@ export default function StockShow({ product, movements }: Props) {
     function handleMinimumSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
 
+        if (!isValidQuantity(minimumCrates, minimumLoose, minimumTotal)) {
+            minimumForm.setError(
+                "minimum_quantity",
+                "Geef een geldige minimumhoeveelheid op.",
+            );
+            return;
+        }
+
         router.patch(
             `/admin/stock/${product.id}/minimum`,
-            {
-                minimum_quantity: normalizeQuantity(
-                    minimumForm.data.minimum_quantity,
-                ),
-            },
+            { minimum_quantity: normalizeQuantity(minimumTotal) },
             {
                 preserveScroll: true,
                 onStart: () => minimumForm.clearErrors(),
-                onError: (errors) => {
-                    minimumForm.setError(errors);
-                },
+                onError: (errors) => minimumForm.setError(errors),
             },
         );
     }
@@ -348,9 +438,11 @@ export default function StockShow({ product, movements }: Props) {
                         </p>
 
                         <p className="mt-2 text-xs text-muted-foreground">
-                            {product.stock_unit === "package"
-                                ? `${formatQuantity(product.stock.total_weight)} kg totaalgewicht`
-                                : "Totale hoeveelheid in voorraad"}
+                            {stockQuantityLabel(
+                                product.stock.quantity,
+                                perCrate,
+                                isPackage,
+                            )}
                         </p>
                     </div>
 
@@ -372,7 +464,11 @@ export default function StockShow({ product, movements }: Props) {
                         </p>
 
                         <p className="mt-2 text-xs text-muted-foreground">
-                            Voor bestellingen gereserveerd
+                            {stockQuantityLabel(
+                                product.stock.reserved_quantity,
+                                perCrate,
+                                isPackage,
+                            )}
                         </p>
                     </div>
 
@@ -394,7 +490,11 @@ export default function StockShow({ product, movements }: Props) {
                         </p>
 
                         <p className="mt-2 text-xs text-muted-foreground">
-                            Beschikbaar voor nieuwe bestellingen
+                            {stockQuantityLabel(
+                                product.stock.available_quantity,
+                                perCrate,
+                                isPackage,
+                            )}
                         </p>
                     </div>
                 </div>
@@ -473,59 +573,92 @@ export default function StockShow({ product, movements }: Props) {
                             </div>
 
                             <div>
-                                <label
-                                    htmlFor="stock-quantity"
-                                    className="mb-2 block text-sm font-medium"
-                                >
+                                <label className="mb-2 block text-sm font-medium">
                                     {action === "correction"
                                         ? "Nieuwe totale voorraad"
                                         : "Hoeveelheid"}
                                 </label>
-
-                                <div className="relative">
-                                    <input
-                                        id="stock-quantity"
-                                        type="number"
-                                        inputMode={
-                                            product.stock_unit === "package"
-                                                ? "numeric"
-                                                : "decimal"
+                                <div className="grid grid-cols-2 gap-3">
+                                    {hasCrateConversion && (
+                                        <div>
+                                            <label
+                                                htmlFor="stock-crates"
+                                                className="mb-1.5 block text-xs text-muted-foreground"
+                                            >
+                                                Bakken
+                                            </label>
+                                            <input
+                                                id="stock-crates"
+                                                type="number"
+                                                inputMode="numeric"
+                                                min="0"
+                                                step="1"
+                                                value={stockCrates}
+                                                onChange={(event) =>
+                                                    setStockCrates(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                                            />
+                                        </div>
+                                    )}
+                                    <div
+                                        className={
+                                            hasCrateConversion
+                                                ? ""
+                                                : "col-span-2"
                                         }
-                                        step={
-                                            product.stock_unit === "package"
-                                                ? "1"
-                                                : "0.001"
-                                        }
-                                        min="0"
-                                        max="999999"
-                                        required
-                                        value={stockForm.data.quantity}
-                                        onChange={(event) =>
-                                            stockForm.setData(
-                                                "quantity",
-                                                event.target.value,
-                                            )
-                                        }
-                                        placeholder="0"
-                                        className="h-11 w-full rounded-lg border bg-background px-3 pr-16 text-sm outline-none focus:ring-2 focus:ring-ring"
-                                    />
-
-                                    <span className="absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground">
-                                        {product.stock_unit_label}
-                                    </span>
+                                    >
+                                        <label
+                                            htmlFor="stock-loose"
+                                            className="mb-1.5 block text-xs text-muted-foreground"
+                                        >
+                                            {hasCrateConversion
+                                                ? looseLabel
+                                                : isPackage
+                                                  ? "Zakken"
+                                                  : "Kilogram"}
+                                        </label>
+                                        <input
+                                            id="stock-loose"
+                                            type="number"
+                                            inputMode={
+                                                isPackage
+                                                    ? "numeric"
+                                                    : "decimal"
+                                            }
+                                            min="0"
+                                            step={looseStep}
+                                            value={stockLoose}
+                                            onChange={(event) =>
+                                                setStockLoose(
+                                                    event.target.value,
+                                                )
+                                            }
+                                            className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                                        />
+                                    </div>
                                 </div>
-
+                                {hasCrateConversion && (
+                                    <p className="mt-2 text-xs text-muted-foreground">
+                                        Totaal: {formatQuantity(stockTotal)}{" "}
+                                        {product.stock_unit_label}
+                                        <span className="ml-1">
+                                            · 1 bak = {formatQuantity(perCrate)}{" "}
+                                            {product.stock_unit_label}
+                                        </span>
+                                    </p>
+                                )}
                                 {stockForm.errors.quantity && (
                                     <p className="mt-2 text-sm text-destructive">
                                         {stockForm.errors.quantity}
                                     </p>
                                 )}
-
                                 {action === "correction" && (
                                     <p className="mt-2 text-xs text-muted-foreground">
-                                        Bij een correctie geef je de exacte
-                                        nieuwe fysieke voorraad op, niet het
-                                        verschil.
+                                        Geef de nieuwe fysieke voorraad op, niet
+                                        het verschil.
                                     </p>
                                 )}
                             </div>
@@ -601,47 +734,77 @@ export default function StockShow({ product, movements }: Props) {
                             className="flex flex-1 flex-col gap-5 p-5"
                         >
                             <div>
-                                <label
-                                    htmlFor="minimum-quantity"
-                                    className="mb-2 block text-sm font-medium"
-                                >
+                                <label className="mb-2 block text-sm font-medium">
                                     Minimumhoeveelheid
                                 </label>
-
-                                <div className="relative">
-                                    <input
-                                        id="minimum-quantity"
-                                        type="number"
-                                        inputMode={
-                                            product.stock_unit === "package"
-                                                ? "numeric"
-                                                : "decimal"
+                                <div className="grid grid-cols-2 gap-3">
+                                    {hasCrateConversion && (
+                                        <div>
+                                            <label
+                                                htmlFor="minimum-crates"
+                                                className="mb-1.5 block text-xs text-muted-foreground"
+                                            >
+                                                Bakken
+                                            </label>
+                                            <input
+                                                id="minimum-crates"
+                                                type="number"
+                                                inputMode="numeric"
+                                                min="0"
+                                                step="1"
+                                                value={minimumCrates}
+                                                onChange={(event) =>
+                                                    setMinimumCrates(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                                            />
+                                        </div>
+                                    )}
+                                    <div
+                                        className={
+                                            hasCrateConversion
+                                                ? ""
+                                                : "col-span-2"
                                         }
-                                        step={
-                                            product.stock_unit === "package"
-                                                ? "1"
-                                                : "0.001"
-                                        }
-                                        min="0"
-                                        max="999999"
-                                        required
-                                        value={
-                                            minimumForm.data.minimum_quantity
-                                        }
-                                        onChange={(event) =>
-                                            minimumForm.setData(
-                                                "minimum_quantity",
-                                                event.target.value,
-                                            )
-                                        }
-                                        className="h-11 w-full rounded-lg border bg-background px-3 pr-16 text-sm outline-none focus:ring-2 focus:ring-ring"
-                                    />
-
-                                    <span className="absolute top-1/2 right-3 -translate-y-1/2 text-sm text-muted-foreground">
-                                        {product.stock_unit_label}
-                                    </span>
+                                    >
+                                        <label
+                                            htmlFor="minimum-loose"
+                                            className="mb-1.5 block text-xs text-muted-foreground"
+                                        >
+                                            {hasCrateConversion
+                                                ? looseLabel
+                                                : isPackage
+                                                  ? "Zakken"
+                                                  : "Kilogram"}
+                                        </label>
+                                        <input
+                                            id="minimum-loose"
+                                            type="number"
+                                            inputMode={
+                                                isPackage
+                                                    ? "numeric"
+                                                    : "decimal"
+                                            }
+                                            min="0"
+                                            step={looseStep}
+                                            value={minimumLoose}
+                                            onChange={(event) =>
+                                                setMinimumLoose(
+                                                    event.target.value,
+                                                )
+                                            }
+                                            className="h-11 w-full rounded-lg border bg-background px-3 text-sm outline-none focus:ring-2 focus:ring-ring"
+                                        />
+                                    </div>
                                 </div>
-
+                                {hasCrateConversion && (
+                                    <p className="mt-2 text-xs text-muted-foreground">
+                                        Totaal: {formatQuantity(minimumTotal)}{" "}
+                                        {product.stock_unit_label}
+                                    </p>
+                                )}
                                 {minimumForm.errors.minimum_quantity && (
                                     <p className="mt-2 text-sm text-destructive">
                                         {minimumForm.errors.minimum_quantity}
@@ -812,15 +975,11 @@ export default function StockShow({ product, movements }: Props) {
                                                 </td>
 
                                                 <td className="whitespace-nowrap px-5 py-4">
-                                                    {formatQuantity(
+                                                    {stockQuantityLabel(
                                                         movement.quantity_after,
+                                                        perCrate,
+                                                        isPackage,
                                                     )}
-
-                                                    <span className="ml-1 text-muted-foreground">
-                                                        {
-                                                            product.stock_unit_label
-                                                        }
-                                                    </span>
                                                 </td>
 
                                                 <td className="px-5 py-4">

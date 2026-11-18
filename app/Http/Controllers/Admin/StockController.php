@@ -133,6 +133,8 @@ class StockController extends Controller
                 'sku' => $product->sku,
                 'unit' => $product->unit,
                 'unit_quantity' => $product->unit_quantity,
+                'packages_per_crate' => $product->packages_per_crate,
+                'kg_per_crate' => $product->kg_per_crate,
                 'stock_unit' => $product->stock_unit,
                 'stock_unit_label' => $product->stock_unit_label,
                 'total_weight' => number_format(
@@ -191,6 +193,8 @@ class StockController extends Controller
                 'sku' => $product->sku,
                 'unit' => $product->unit,
                 'unit_quantity' => $product->unit_quantity,
+                'packages_per_crate' => $product->packages_per_crate,
+                'kg_per_crate' => $product->kg_per_crate,
                 'stock_unit' => $product->stock_unit,
                 'stock_unit_label' => $product->stock_unit_label,
                 'category' => $product->category?->name,
