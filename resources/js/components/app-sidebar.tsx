@@ -3,6 +3,7 @@ import {
     Boxes,
     CalendarClock,
     LayoutDashboard,
+    MapPin,
     Package,
     PackageOpen,
     Settings,
@@ -84,6 +85,11 @@ export function AppSidebar() {
                 title: "Voorraadbeheer",
                 href: "/admin/stock",
                 icon: Boxes,
+            },
+            {
+                title: "Leverzones",
+                href: "/admin/delivery-zones",
+                icon: MapPin,
             },
             {
                 title: "Klantenbeheer",
