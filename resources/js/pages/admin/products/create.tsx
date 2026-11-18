@@ -56,7 +56,6 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
         packages_per_crate: "",
         kg_per_crate: "",
         price: "",
-        sort_order: "0",
         is_active: true,
     });
 
@@ -782,49 +781,6 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
                                     leeggoed.
                                 </p>
                             </div>
-                        </div>
-                    </section>
-
-                    {/* Weergave-instellingen */}
-                    <section className="space-y-4 rounded-xl border bg-card p-5">
-                        <h2 className="text-lg font-semibold">
-                            Weergave-instellingen
-                        </h2>
-
-                        <div className="space-y-2">
-                            <label
-                                htmlFor="sort_order"
-                                className="block text-sm font-medium"
-                            >
-                                Weergavevolgorde
-                                <span className="ml-1 text-destructive">*</span>
-                            </label>
-
-                            <input
-                                id="sort_order"
-                                name="sort_order"
-                                type="number"
-                                min="0"
-                                step="1"
-                                value={data.sort_order}
-                                onChange={(event) =>
-                                    setData("sort_order", event.target.value)
-                                }
-                                required
-                                aria-invalid={Boolean(errors.sort_order)}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-sm md:max-w-xs"
-                            />
-
-                            {errors.sort_order && (
-                                <p className="text-sm text-destructive">
-                                    {errors.sort_order}
-                                </p>
-                            )}
-
-                            <p className="text-xs text-muted-foreground">
-                                Producten met een lager nummer worden eerst
-                                weergegeven.
-                            </p>
                         </div>
                     </section>
 

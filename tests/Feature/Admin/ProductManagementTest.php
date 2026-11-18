@@ -109,7 +109,6 @@ class ProductManagementTest extends TestCase
             'packages_per_crate' => 1,
             'kg_per_crate' => null,
             'price' => 6.50,
-            'sort_order' => 1,
             'is_active' => true,
         ], $overrides);
     }
@@ -177,6 +176,10 @@ class ProductManagementTest extends TestCase
         $this->get(route('admin.products.edit', $product))
             ->assertForbidden();
 
+        $this->put(route('admin.products.reorder'), [
+            'product_ids' => [$product->id],
+        ])->assertForbidden();
+
         $this->post(
             route('admin.products.store'),
             $this->validProductData($category)
@@ -222,6 +225,10 @@ class ProductManagementTest extends TestCase
 
         $this->get(route('admin.product-categories.index'))
             ->assertRedirect(route('login'));
+
+        $this->put(route('admin.products.reorder'), [
+            'product_ids' => [],
+        ])->assertRedirect(route('login'));
     }
 
     // ---------------------------------------------------------
@@ -551,7 +558,6 @@ class ProductManagementTest extends TestCase
                 'unit',
                 'unit_quantity',
                 'price',
-                'sort_order',
                 'is_active',
             ]);
 
@@ -730,6 +736,153 @@ class ProductManagementTest extends TestCase
             );
     }
 
+
+    // ---------------------------------------------------------
+    // PRODUCTVOLGORDE
+    // ---------------------------------------------------------
+
+    public function test_new_product_is_automatically_added_at_the_end(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $this->createProduct($category, ['sort_order' => 3]);
+        $this->createProduct($category, [
+            'name' => 'Nicola 5 kg',
+            'slug' => 'nicola-5-kg',
+            'sku' => 'NIC-005',
+            'sort_order' => 7,
+        ]);
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'name' => 'Charlotte 5 kg',
+            'sort_order' => 8,
+        ]);
+    }
+
+    public function test_admin_can_reorder_all_products(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $first = $this->createProduct($category, ['sort_order' => 0]);
+        $second = $this->createProduct($category, [
+            'name' => 'Nicola 5 kg',
+            'slug' => 'nicola-5-kg',
+            'sku' => 'NIC-005',
+            'sort_order' => 1,
+        ]);
+        $third = $this->createProduct($category, [
+            'name' => 'Charlotte 5 kg',
+            'slug' => 'charlotte-5-kg',
+            'sku' => 'CHA-005',
+            'sort_order' => 2,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.reorder'), [
+                'product_ids' => [$third->id, $first->id, $second->id],
+            ])
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $third->fresh()->sort_order);
+        $this->assertSame(1, $first->fresh()->sort_order);
+        $this->assertSame(2, $second->fresh()->sort_order);
+    }
+
+    public function test_system_admin_can_reorder_products(): void
+    {
+        $systemAdmin = $this->createUserWithRole('system_admin');
+        $category = $this->createCategory();
+        $product = $this->createProduct($category, ['sort_order' => 5]);
+
+        $this->actingAs($systemAdmin)
+            ->put(route('admin.products.reorder'), [
+                'product_ids' => [$product->id],
+            ])
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(0, $product->fresh()->sort_order);
+    }
+
+    public function test_reorder_rejects_duplicate_product_ids(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $product = $this->createProduct($this->createCategory(), [
+            'sort_order' => 4,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.reorder'), [
+                'product_ids' => [$product->id, $product->id],
+            ])
+            ->assertSessionHasErrors('product_ids.1');
+
+        $this->assertSame(4, $product->fresh()->sort_order);
+    }
+
+    public function test_reorder_rejects_unknown_product_ids(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $product = $this->createProduct($this->createCategory(), [
+            'sort_order' => 4,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.reorder'), [
+                'product_ids' => [$product->id, 999999],
+            ])
+            ->assertSessionHasErrors('product_ids.1');
+
+        $this->assertSame(4, $product->fresh()->sort_order);
+    }
+
+    public function test_reorder_rejects_incomplete_product_list(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $first = $this->createProduct($category, ['sort_order' => 3]);
+        $second = $this->createProduct($category, [
+            'name' => 'Nicola 5 kg',
+            'slug' => 'nicola-5-kg',
+            'sku' => 'NIC-005',
+            'sort_order' => 4,
+        ]);
+
+        $this->actingAs($admin)
+            ->put(route('admin.products.reorder'), [
+                'product_ids' => [$first->id],
+            ])
+            ->assertSessionHasErrors('product_ids');
+
+        $this->assertSame(3, $first->fresh()->sort_order);
+        $this->assertSame(4, $second->fresh()->sort_order);
+    }
+
+    public function test_updating_product_does_not_change_its_order(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $product = $this->createProduct($category, ['sort_order' => 9]);
+
+        $this->actingAs($admin)
+            ->put(
+                route('admin.products.update', $product),
+                $this->validProductData($category, [
+                    'name' => $product->name,
+                    'sku' => $product->sku,
+                    'sort_order' => 0,
+                ])
+            )
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame(9, $product->fresh()->sort_order);
+    }
 
     // ---------------------------------------------------------
     // PRODUCTAFBEELDINGEN

@@ -263,6 +263,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/admin/products', [ProductController::class, 'index'])
             ->name('admin.products.index');
 
+        // Productvolgorde opslaan via drag-and-drop
+        Route::put('/admin/products/reorder', [ProductController::class, 'updateOrder'])
+            ->name('admin.products.reorder');
+
         // Formulier voor nieuw product
         Route::get('/admin/products/create', [ProductController::class, 'create'])
             ->name('admin.products.create');

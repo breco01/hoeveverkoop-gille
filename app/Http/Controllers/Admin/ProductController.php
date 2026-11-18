@@ -8,9 +8,11 @@ use App\Models\Product;
 use App\Models\ProductCategory;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -21,6 +23,7 @@ class ProductController extends Controller
         $search = trim((string) $request->query('search', ''));
         $categoryId = $request->query('category');
 
+        // Gewoon productoverzicht met filters en paginering.
         $products = Product::query()
             ->with(['category:id,name', 'crateType:id,name,deposit_cents'])
             ->when($search !== '', function ($query) use ($search) {
@@ -40,6 +43,7 @@ class ProductController extends Controller
             )
             ->orderBy('sort_order')
             ->orderBy('name')
+            ->orderBy('id')
             ->paginate(15)
             ->withQueryString();
 
@@ -48,14 +52,92 @@ class ProductController extends Controller
             ->orderBy('name')
             ->get(['id', 'name', 'is_active']);
 
+        // Alle producten voor de sorteermodus, zonder paginering.
+        $sortableProducts = Product::query()
+            ->with('category:id,name')
+            ->orderBy('sort_order')
+            ->orderBy('name')
+            ->orderBy('id')
+            ->get([
+                'id',
+                'product_category_id',
+                'name',
+                'sku',
+                'image_path',
+                'sort_order',
+                'is_active',
+            ])
+            ->map(fn(Product $product) => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'sku' => $product->sku,
+                'image_url' => $product->image_url,
+                'category' => $product->category?->name,
+                'is_active' => $product->is_active,
+            ]);
+
         return Inertia::render('admin/products/index', [
             'products' => $products,
             'categories' => $categories,
+            'sortableProducts' => $sortableProducts,
             'filters' => [
                 'search' => $search,
                 'category' => $categoryId,
             ],
         ]);
+    }
+
+    /**
+     * Sla de volledige productvolgorde op.
+     */
+    public function updateOrder(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'product_ids' => [
+                'required',
+                'array',
+            ],
+            'product_ids.*' => [
+                'required',
+                'integer',
+                'distinct',
+                Rule::exists('products', 'id'),
+            ],
+        ]);
+
+        DB::transaction(function () use ($validated) {
+            $submittedIds = array_map(
+                'intval',
+                $validated['product_ids']
+            );
+
+            $existingIds = Product::query()
+                ->lockForUpdate()
+                ->pluck('id')
+                ->map(fn($id) => (int) $id)
+                ->all();
+
+            sort($submittedIds);
+            sort($existingIds);
+
+            if ($submittedIds !== $existingIds) {
+                throw ValidationException::withMessages([
+                    'product_ids' => 'De productlijst is gewijzigd. Vernieuw de pagina en probeer opnieuw.',
+                ]);
+            }
+
+            foreach ($validated['product_ids'] as $index => $productId) {
+                Product::query()
+                    ->whereKey($productId)
+                    ->update([
+                        'sort_order' => $index,
+                    ]);
+            }
+        });
+
+        return redirect()
+            ->route('admin.products.index')
+            ->with('success', 'De productvolgorde is succesvol opgeslagen.');
     }
 
     public function create(): Response
@@ -80,12 +162,13 @@ class ProductController extends Controller
             $request->validate($this->productRules())
         );
 
-        // Genereer een unieke URL-vriendelijke productnaam.
         $validated['slug'] = $this->generateUniqueSlug(
             $validated['name']
         );
 
-        // Bewaar de afbeelding indien er een werd geüpload.
+        // De volgorde wordt uitsluitend via productbeheer ingesteld.
+        unset($validated['sort_order']);
+
         if ($request->hasFile('image')) {
             $validated['image_path'] = $request
                 ->file('image')
@@ -95,9 +178,18 @@ class ProductController extends Controller
         unset($validated['image']);
 
         try {
-            Product::create($validated);
+            DB::transaction(function () use ($validated) {
+                $lastOrder = Product::query()
+                    ->lockForUpdate()
+                    ->max('sort_order');
+
+                Product::create(array_merge($validated, [
+                    'sort_order' => $lastOrder === null
+                        ? 0
+                        : (int) $lastOrder + 1,
+                ]));
+            });
         } catch (\Throwable $exception) {
-            // Verwijder de afbeelding als het product niet kon worden opgeslagen.
             if (isset($validated['image_path'])) {
                 Storage::disk('public')->delete(
                     $validated['image_path']
@@ -152,6 +244,9 @@ class ProductController extends Controller
             $product
         );
 
+        // De productvolgorde blijft behouden bij het bewerken.
+        unset($validated['sort_order']);
+
         if ($product->name !== $validated['name']) {
             $validated['slug'] = $this->generateUniqueSlug(
                 $validated['name'],
@@ -162,7 +257,6 @@ class ProductController extends Controller
         $oldImagePath = $product->image_path;
         $newImagePath = null;
 
-        // Een nieuwe afbeelding vervangt de bestaande afbeelding.
         if ($request->hasFile('image')) {
             $newImagePath = $request
                 ->file('image')
@@ -170,7 +264,6 @@ class ProductController extends Controller
 
             $validated['image_path'] = $newImagePath;
         } elseif ($request->boolean('remove_image')) {
-            // De bestaande afbeelding verwijderen zonder een nieuwe te uploaden.
             $validated['image_path'] = null;
         }
 
@@ -182,7 +275,6 @@ class ProductController extends Controller
         try {
             $product->update($validated);
         } catch (\Throwable $exception) {
-            // Ruim een nieuwe upload op als de database-update mislukt.
             if ($newImagePath !== null) {
                 Storage::disk('public')->delete($newImagePath);
             }
@@ -190,7 +282,6 @@ class ProductController extends Controller
             throw $exception;
         }
 
-        // Verwijder het oude bestand pas nadat de update is geslaagd.
         if (
             $oldImagePath !== null
             && $oldImagePath !== $product->image_path
@@ -227,7 +318,17 @@ class ProductController extends Controller
                 'required',
                 'integer',
                 Rule::exists('crate_types', 'id')
-                    ->where('is_active', true),
+                    ->where(function ($query) use ($productId) {
+                        $query->where('is_active', true);
+
+                        if ($productId !== null) {
+                            $currentCrateTypeId = Product::query()
+                                ->whereKey($productId)
+                                ->value('crate_type_id');
+
+                            $query->orWhere('id', $currentCrateTypeId);
+                        }
+                    }),
             ],
 
             'name' => [
@@ -293,18 +394,11 @@ class ProductController extends Controller
                 'max:99999999.99',
             ],
 
-            'sort_order' => [
-                'required',
-                'integer',
-                'min:0',
-            ],
-
             'is_active' => [
                 'required',
                 'boolean',
             ],
 
-            // Productafbeelding.
             'image' => [
                 'nullable',
                 'image',
@@ -312,7 +406,6 @@ class ProductController extends Controller
                 'max:5120',
             ],
 
-            // Enkel beschikbaar bij het bewerken van een product.
             'remove_image' => [
                 'sometimes',
                 'boolean',
@@ -322,9 +415,6 @@ class ProductController extends Controller
 
     /**
      * Normaliseert de verpakkingsgegevens van een product.
-     *
-     * Geert bepaalt zelf hoeveel zakken of kilogram
-     * er in één bak zitten.
      */
     private function normalizePackaging(
         array $validated,
