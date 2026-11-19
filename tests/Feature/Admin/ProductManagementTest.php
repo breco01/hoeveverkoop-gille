@@ -365,7 +365,7 @@ class ProductManagementTest extends TestCase
             'product_category_id' => $category->id,
             'name' => 'Charlotte 5 kg',
             'slug' => 'charlotte-5-kg',
-            'sku' => 'AARD-CHA-05',
+            'sku' => 'AARD-CHAR-5.0',
             'unit' => 'kg',
             'price' => 6.50,
             'is_active' => true,
@@ -438,7 +438,7 @@ class ProductManagementTest extends TestCase
         $this->assertSame(1, Product::count());
     }
 
-    public function test_product_sku_is_optional(): void
+    public function test_product_sku_is_generated_when_not_supplied(): void
     {
         $admin = $this->createUserWithRole('admin');
         $category = $this->createCategory();
@@ -454,7 +454,94 @@ class ProductManagementTest extends TestCase
 
         $this->assertDatabaseHas('products', [
             'name' => 'Charlotte 5 kg',
-            'sku' => null,
+            'sku' => 'AARD-CHAR-5.0',
+        ]);
+    }
+
+    public function test_sku_preview_returns_generated_code(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.products.sku-preview', [
+                'product_category_id' => $category->id,
+                'name' => 'Kriel 5kg',
+                'unit_quantity' => 5,
+                'stock_unit' => 'package',
+            ]))
+            ->assertOk()
+            ->assertJson([
+                'sku' => 'AARD-KRIE-5.0',
+                'exists' => false,
+                'suggested_sku' => 'AARD-KRIE-5.0',
+            ]);
+    }
+
+    public function test_sku_preview_detects_existing_code_and_suggests_next_suffix(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $this->createProduct($category, ['sku' => 'AARD-KRIE-2.5']);
+        $this->createProduct($category, [
+            'name' => 'Kriel 2.5kg tweede',
+            'slug' => 'kriel-2-5kg-tweede',
+            'sku' => 'AARD-KRIE-2.5-2',
+        ]);
+
+        $this->actingAs($admin)
+            ->getJson(route('admin.products.sku-preview', [
+                'product_category_id' => $category->id,
+                'name' => 'Kriel 2.5kg',
+                'unit_quantity' => 2.5,
+                'stock_unit' => 'package',
+            ]))
+            ->assertOk()
+            ->assertJson([
+                'sku' => 'AARD-KRIE-2.5',
+                'exists' => true,
+                'suggested_sku' => 'AARD-KRIE-2.5-3',
+            ]);
+    }
+
+    public function test_bulk_product_receives_bulk_sku(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'name' => 'Kriel Bulk',
+                'sku' => null,
+                'stock_unit' => 'kg',
+                'packages_per_crate' => null,
+                'kg_per_crate' => 100,
+            ]))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'name' => 'Kriel Bulk',
+            'sku' => 'AARD-KRIE-BU',
+        ]);
+    }
+
+    public function test_duplicate_generated_sku_receives_numeric_suffix(): void
+    {
+        $admin = $this->createUserWithRole('admin');
+        $category = $this->createCategory();
+        $this->createProduct($category, ['sku' => 'AARD-CHAR-5.0']);
+
+        $this->actingAs($admin)
+            ->post(route('admin.products.store'), $this->validProductData($category, [
+                'sku' => null,
+            ]))
+            ->assertRedirect(route('admin.products.index'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('products', [
+            'name' => 'Charlotte 5 kg',
+            'sku' => 'AARD-CHAR-5.0-2',
         ]);
     }
 
@@ -484,7 +571,7 @@ class ProductManagementTest extends TestCase
             'id' => $product->id,
             'name' => 'Bintje 5 kg',
             'slug' => 'bintje-5-kg',
-            'sku' => 'AARD-BIN-05',
+            'sku' => 'AARD-BIN-10',
             'price' => 5.25,
         ]);
 
