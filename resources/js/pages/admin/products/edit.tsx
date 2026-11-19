@@ -404,13 +404,10 @@ export default function ProductEdit({
                                     name="sku"
                                     type="text"
                                     value={data.sku}
-                                    onChange={(event) =>
-                                        setData("sku", event.target.value)
-                                    }
-                                    placeholder="Bijvoorbeeld: AARD-BIN-10"
-                                    maxLength={100}
+                                    readOnly
+                                    aria-readonly="true"
                                     aria-invalid={Boolean(errors.sku)}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
+                                    className="w-full cursor-default rounded-md border bg-muted/30 px-3 py-2 text-sm text-muted-foreground"
                                 />
 
                                 {errors.sku && (
@@ -420,7 +417,8 @@ export default function ProductEdit({
                                 )}
 
                                 <p className="text-xs text-muted-foreground">
-                                    Optioneel. De productcode moet uniek zijn.
+                                    Deze productcode blijft behouden, ook als je
+                                    de productgegevens wijzigt.
                                 </p>
                             </div>
                         </div>

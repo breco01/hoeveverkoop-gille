@@ -41,6 +41,54 @@ const units = [
     { value: "bak", label: "Bak" },
 ];
 
+/** Immediate client-side preview; the server only checks uniqueness. */
+function generateLocalSku(
+    categoryName: string,
+    productName: string,
+    quantityInput: string,
+    stockUnit: string,
+): string {
+    if (!categoryName || !productName.trim()) return "—";
+
+    const normalize = (value: string) =>
+        value
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, "")
+            .replace(/[^\x00-\x7F]/g, "");
+    const categoryCode =
+        normalize(categoryName)
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, "")
+            .slice(0, 4) || "CAT";
+    const cleanedName = normalize(productName)
+        .toLowerCase()
+        .replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml)\b/gi, " ")
+        .replace(/\b(vastkokend|aardappelen|aardappel|bulk)\b/gi, " ");
+    const words = cleanedName
+        .trim()
+        .split(/[^a-z0-9]+/)
+        .filter(Boolean);
+    const productCode = (words.at(-1) || "product").toUpperCase().slice(0, 4);
+
+    if (stockUnit === "kg") return `${categoryCode}-${productCode}-BU`;
+
+    const quantity = Number(quantityInput);
+    const validQuantity =
+        quantityInput.trim() !== "" &&
+        Number.isFinite(quantity) &&
+        quantity > 0;
+    const normalizedQuantity = validQuantity ? Number(quantity.toFixed(3)) : 0;
+    let unitCode = String(normalizedQuantity);
+    if (!unitCode.includes(".")) unitCode += ".0";
+    return `${categoryCode}-${productCode}-${unitCode}`;
+}
+
+type SkuPreviewResponse = {
+    sku: string | null;
+    exists: boolean;
+    suggested_sku: string | null;
+};
+
 export default function ProductCreate({ categories, crateTypes }: Props) {
     const { data, setData, post, errors, processing } = useForm({
         product_category_id:
@@ -51,13 +99,120 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
         description: "",
         image: null as File | null,
         unit: "kg",
-        unit_quantity: "1",
+        unit_quantity: "",
         stock_unit: "package",
         packages_per_crate: "",
         kg_per_crate: "",
         price: "",
         is_active: true,
     });
+
+    const quantityManuallyEdited = useRef(false);
+
+    const handleProductNameChange = (name: string) => {
+        const weightMatch = name.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*kg\b/i);
+        const weight = weightMatch
+            ? Number(weightMatch[1].replace(",", "."))
+            : null;
+
+        setData((previous) => ({
+            ...previous,
+            name,
+            ...(!quantityManuallyEdited.current &&
+            previous.stock_unit === "package"
+                ? {
+                      unit: "kg",
+                      unit_quantity:
+                          weight !== null &&
+                          Number.isFinite(weight) &&
+                          weight > 0
+                              ? String(weight)
+                              : "",
+                  }
+                : {}),
+        }));
+    };
+
+    const [skuResult, setSkuResult] = useState<SkuPreviewResponse | null>(null);
+    const [skuChecking, setSkuChecking] = useState(false);
+
+    const selectedCategory = categories.find(
+        (category) => String(category.id) === data.product_category_id,
+    );
+    const localSku = generateLocalSku(
+        selectedCategory?.name ?? "",
+        data.name,
+        data.unit_quantity,
+        data.stock_unit,
+    );
+    const skuQuantity = data.stock_unit === "kg" ? "1" : data.unit_quantity;
+    const hasSkuInputs = Boolean(data.product_category_id && data.name.trim());
+    const skuRequestKey = JSON.stringify([
+        data.product_category_id,
+        data.name,
+        data.stock_unit,
+        skuQuantity,
+    ]);
+
+    useEffect(() => {
+        if (!hasSkuInputs) {
+            setSkuResult(null);
+            setSkuChecking(false);
+            return;
+        }
+
+        const controller = new AbortController();
+        setSkuResult(null);
+        setSkuChecking(true);
+
+        const timeout = window.setTimeout(async () => {
+            const params = new URLSearchParams({
+                product_category_id: data.product_category_id,
+                name: data.name,
+                stock_unit: data.stock_unit,
+                unit_quantity: skuQuantity,
+            });
+
+            try {
+                const response = await fetch(
+                    `/admin/products/sku-preview?${params.toString()}`,
+                    {
+                        method: "GET",
+                        headers: { Accept: "application/json" },
+                        credentials: "same-origin",
+                        signal: controller.signal,
+                    },
+                );
+                if (!response.ok) throw new Error("SKU-controle mislukt");
+                const result = (await response.json()) as SkuPreviewResponse;
+                if (!controller.signal.aborted) {
+                    setSkuResult(result);
+                }
+            } catch {
+                if (!controller.signal.aborted) {
+                    setSkuResult(null);
+                }
+            } finally {
+                if (!controller.signal.aborted) setSkuChecking(false);
+            }
+        }, 350);
+
+        return () => {
+            window.clearTimeout(timeout);
+            controller.abort();
+        };
+    }, [skuRequestKey, hasSkuInputs]);
+
+    // Never hide the generated code while the optional server check runs/fails.
+    const skuPreview = localSku;
+    const confirmedSkuResult =
+        !skuChecking && skuResult?.sku === localSku ? skuResult : null;
+
+    const validPackageQuantity =
+        data.stock_unit === "kg" ||
+        (data.unit_quantity.trim() !== "" &&
+            Number.isFinite(Number(data.unit_quantity)) &&
+            Number(data.unit_quantity) > 0);
 
     const selectedCrateType = crateTypes.find(
         (crateType) => String(crateType.id) === data.crate_type_id,
@@ -261,7 +416,9 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
                                     type="text"
                                     value={data.name}
                                     onChange={(event) =>
-                                        setData("name", event.target.value)
+                                        handleProductNameChange(
+                                            event.target.value,
+                                        )
                                     }
                                     placeholder="Bijvoorbeeld: Bintje 10 kg"
                                     maxLength={255}
@@ -328,39 +485,51 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
                                 )}
                             </div>
 
-                            {/* SKU */}
+                            {/* Automatisch gegenereerde SKU (voorbeeld) */}
                             <div className="space-y-2 md:col-span-2">
                                 <label
-                                    htmlFor="sku"
+                                    htmlFor="sku-preview"
                                     className="block text-sm font-medium"
                                 >
                                     SKU / productcode
                                 </label>
-
-                                <input
-                                    id="sku"
-                                    name="sku"
-                                    type="text"
-                                    value={data.sku}
-                                    onChange={(event) =>
-                                        setData("sku", event.target.value)
-                                    }
-                                    placeholder="Bijvoorbeeld: AARD-BIN-10"
-                                    maxLength={100}
-                                    aria-invalid={Boolean(errors.sku)}
-                                    className="w-full rounded-md border bg-background px-3 py-2 text-sm"
-                                />
+                                <div
+                                    id="sku-preview"
+                                    role="status"
+                                    aria-live="polite"
+                                    className="flex min-h-10 items-center rounded-md border bg-muted/30 px-3 py-2 font-mono text-sm tabular-nums"
+                                >
+                                    {skuPreview}
+                                </div>
+                                {confirmedSkuResult?.exists && (
+                                    <p
+                                        className="text-xs text-muted-foreground"
+                                        role="status"
+                                    >
+                                        Deze productcode bestaat al. Bij het
+                                        opslaan wordt automatisch
+                                        <span className="ml-1 font-mono font-medium text-foreground">
+                                            {confirmedSkuResult?.suggested_sku}
+                                        </span>{" "}
+                                        gebruikt.
+                                    </p>
+                                )}
+                                {!confirmedSkuResult?.exists && (
+                                    <p className="text-xs text-muted-foreground">
+                                        Automatisch op basis van categorie,
+                                        productnaam en hoeveelheid.
+                                        {data.stock_unit === "package" &&
+                                        !validPackageQuantity
+                                            ? " 0.0 is een tijdelijke aanduiding; vul nog een hoeveelheid in."
+                                            : ""}
+                                    </p>
+                                )}
 
                                 {errors.sku && (
                                     <p className="text-sm text-destructive">
                                         {errors.sku}
                                     </p>
                                 )}
-
-                                <p className="text-xs text-muted-foreground">
-                                    Optioneel. Gebruik een unieke code om
-                                    producten gemakkelijk te herkennen.
-                                </p>
                             </div>
                         </div>
 
@@ -419,17 +588,42 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
                                     value={data.stock_unit}
                                     onChange={(event) => {
                                         const stockUnit = event.target.value;
-                                        setData((previous) => ({
-                                            ...previous,
-                                            stock_unit: stockUnit,
-                                            ...(stockUnit === "kg"
-                                                ? {
-                                                      unit: "kg",
-                                                      unit_quantity: "1",
-                                                      packages_per_crate: "",
-                                                  }
-                                                : { kg_per_crate: "" }),
-                                        }));
+                                        quantityManuallyEdited.current = false;
+                                        setData((previous) => {
+                                            const weightMatch =
+                                                previous.name.match(
+                                                    /(?:^|\s)(\d+(?:[.,]\d+)?)\s*kg\b/i,
+                                                );
+                                            const weight = weightMatch
+                                                ? Number(
+                                                      weightMatch[1].replace(
+                                                          ",",
+                                                          ".",
+                                                      ),
+                                                  )
+                                                : 0;
+                                            return {
+                                                ...previous,
+                                                stock_unit: stockUnit,
+                                                ...(stockUnit === "kg"
+                                                    ? {
+                                                          unit: "kg",
+                                                          unit_quantity: "1",
+                                                          packages_per_crate:
+                                                              "",
+                                                      }
+                                                    : {
+                                                          unit: "kg",
+                                                          unit_quantity:
+                                                              weight > 0
+                                                                  ? String(
+                                                                        weight,
+                                                                    )
+                                                                  : "",
+                                                          kg_per_crate: "",
+                                                      }),
+                                            };
+                                        });
                                     }}
                                     required
                                     aria-invalid={Boolean(errors.stock_unit)}
@@ -512,12 +706,13 @@ export default function ProductCreate({ categories, crateTypes }: Props) {
                                                 max="9999999.999"
                                                 step="0.5"
                                                 value={data.unit_quantity}
-                                                onChange={(event) =>
+                                                onChange={(event) => {
+                                                    quantityManuallyEdited.current = true;
                                                     setData(
                                                         "unit_quantity",
                                                         event.target.value,
-                                                    )
-                                                }
+                                                    );
+                                                }}
                                                 required
                                                 aria-invalid={Boolean(
                                                     errors.unit_quantity,

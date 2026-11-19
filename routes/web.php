@@ -274,6 +274,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('/admin/products/reorder', [ProductController::class, 'updateOrder'])
             ->name('admin.products.reorder');
 
+        // SKU-preview en controle op bestaande productcodes
+        Route::get('/admin/products/sku-preview', [ProductController::class, 'previewSku'])
+            ->name('admin.products.sku-preview');
+
         // Formulier voor nieuw product
         Route::get('/admin/products/create', [ProductController::class, 'create'])
             ->name('admin.products.create');

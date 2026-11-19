@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CrateType;
 use App\Models\Product;
 use App\Models\ProductCategory;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -156,6 +157,42 @@ class ProductController extends Controller
         ]);
     }
 
+    /**
+     * Geeft de basis-SKU en de eerstvolgende beschikbare SKU terug.
+     * Dit endpoint moet via een admin-route bereikbaar worden gemaakt.
+     */
+    public function previewSku(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'product_category_id' => [
+                'required',
+                'integer',
+                Rule::exists('product_categories', 'id')->where('is_active', true),
+            ],
+            'name' => ['required', 'string', 'max:255'],
+            'stock_unit' => ['required', Rule::in(['package', 'kg'])],
+            'unit_quantity' => ['nullable', 'numeric', 'min:0', 'decimal:0,3', 'max:9999999.999'],
+        ]);
+
+        $baseSku = $this->generateBaseSku($validated, true);
+
+        if ($baseSku === null) {
+            return response()->json([
+                'sku' => null,
+                'exists' => false,
+                'suggested_sku' => null,
+            ]);
+        }
+
+        $suggestedSku = $this->findAvailableSku($baseSku);
+
+        return response()->json([
+            'sku' => $baseSku,
+            'exists' => $suggestedSku !== $baseSku,
+            'suggested_sku' => $suggestedSku,
+        ]);
+    }
+
     public function store(Request $request): RedirectResponse
     {
         $validated = $this->normalizePackaging(
@@ -165,6 +202,9 @@ class ProductController extends Controller
         $validated['slug'] = $this->generateUniqueSlug(
             $validated['name']
         );
+
+        // SKU wordt uitsluitend bij het aanmaken automatisch gegenereerd.
+        $validated['sku'] = $this->generateUniqueSku($validated);
 
         // De volgorde wordt uitsluitend via productbeheer ingesteld.
         unset($validated['sort_order']);
@@ -244,8 +284,8 @@ class ProductController extends Controller
             $product
         );
 
-        // De productvolgorde blijft behouden bij het bewerken.
-        unset($validated['sort_order']);
+        // De productvolgorde en bestaande SKU blijven behouden bij bewerken.
+        unset($validated['sort_order'], $validated['sku']);
 
         if ($product->name !== $validated['name']) {
             $validated['slug'] = $this->generateUniqueSlug(
@@ -458,5 +498,77 @@ class ProductController extends Controller
         }
 
         return $slug;
+    }
+
+    /**
+     * Genereer een unieke SKU voor een nieuw product.
+     */
+    private function generateUniqueSku(array $data): string
+    {
+        $baseSku = $this->generateBaseSku($data);
+
+        return $this->findAvailableSku($baseSku);
+    }
+
+    /**
+     * Dezelfde SKU-regels worden gebruikt bij opslaan en bij de preview.
+     * 0.0 is alleen toegestaan als tijdelijke preview zonder ingevuld gewicht.
+     */
+    private function generateBaseSku(array $data, bool $allowPlaceholder = false): ?string
+    {
+        $category = ProductCategory::query()
+            ->findOrFail($data['product_category_id']);
+
+        $categoryCode = substr(
+            preg_replace('/[^A-Z0-9]/', '', Str::upper(Str::ascii($category->name))),
+            0,
+            4
+        );
+        $categoryCode = $categoryCode !== '' ? $categoryCode : 'CAT';
+
+        $name = Str::lower(Str::ascii(trim($data['name'])));
+        $name = preg_replace('/\b\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml)\b/i', ' ', $name);
+        $name = preg_replace('/\b(vastkokend|aardappelen|aardappel|bulk)\b/i', ' ', $name);
+
+        $words = preg_split('/[^a-z0-9]+/', trim($name), -1, PREG_SPLIT_NO_EMPTY);
+        $variant = $words !== [] ? end($words) : 'product';
+        $productCode = substr(Str::upper($variant), 0, 4);
+
+        // De productsoort is leidend, niet het woord "Bulk" in de naam.
+        if ($data['stock_unit'] === 'kg') {
+            $unitCode = 'BU';
+        } else {
+            $quantity = (float) ($data['unit_quantity'] ?? 0);
+
+            if ($quantity <= 0 && !$allowPlaceholder) {
+                throw ValidationException::withMessages([
+                    'unit_quantity' => 'Vul een geldige hoeveelheid per eenheid in.',
+                ]);
+            }
+
+            $unitCode = rtrim(rtrim(number_format($quantity, 3, '.', ''), '0'), '.');
+
+            if (!str_contains($unitCode, '.')) {
+                $unitCode .= '.0';
+            }
+        }
+
+        return "{$categoryCode}-{$productCode}-{$unitCode}";
+    }
+
+    /**
+     * Bestaande productcodes blijven onaangeroerd.
+     */
+    private function findAvailableSku(string $baseSku): string
+    {
+        $sku = $baseSku;
+        $counter = 2;
+
+        while (Product::query()->where('sku', $sku)->exists()) {
+            $sku = "{$baseSku}-{$counter}";
+            $counter++;
+        }
+
+        return $sku;
     }
 }
