@@ -28,12 +28,16 @@ class Customer extends Model
         'is_active',
     ];
 
+
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'weekly_schedule_confirmed_at' => 'datetime',
+            'schedule_reminder_snoozed_until' => 'datetime',
         ];
     }
+
 
     /**
      * The user accounts associated with this customer.

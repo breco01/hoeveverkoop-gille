@@ -81,7 +81,15 @@ class WeeklyScheduleController extends Controller
             if (count($schedules) > 0) {
                 $customer->weeklySchedules()->createMany($schedules);
             }
+
+            // De klant heeft zijn weekplanning expliciet bevestigd.
+            // Ook een lege planning kan bewust worden opgeslagen.
+            $customer->forceFill([
+                'weekly_schedule_confirmed_at' => now(),
+                'schedule_reminder_snoozed_until' => null,
+            ])->save();
         });
+
 
         return redirect()
             ->back()

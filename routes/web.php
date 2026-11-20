@@ -7,8 +7,10 @@ use App\Http\Controllers\Admin\ProductCategoryController;
 use App\Http\Controllers\Admin\ProductController;
 use App\Http\Controllers\Admin\StockController;
 use App\Http\Controllers\Customer\CartController;
+use App\Http\Controllers\Customer\CustomerDashboardController;
 use App\Http\Controllers\Customer\ProductCatalogController;
 use App\Http\Controllers\Customer\ScheduleExceptionController;
+use App\Http\Controllers\Customer\ScheduleReminderController;
 use App\Http\Controllers\Customer\WeeklyScheduleController;
 use App\Http\Controllers\DashboardController;
 use Illuminate\Support\Facades\Route;
@@ -61,10 +63,15 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('role:customer')->group(function () {
 
+
         // Dashboard voor zakelijke klanten
-        Route::get('/customer', function () {
-            return Inertia::render('customer/dashboard');
-        })->name('customer.dashboard');
+        Route::get('/customer', CustomerDashboardController::class)
+            ->name('customer.dashboard');
+
+
+        // Herinnering voor openingsuren en levervensters 24 uur uitstellen
+        Route::post('/customer/schedule-reminder/snooze', [ScheduleReminderController::class, 'snooze'])
+            ->name('customer.schedule-reminder.snooze');
 
         /*
         |--------------------------------------------------------------------------
